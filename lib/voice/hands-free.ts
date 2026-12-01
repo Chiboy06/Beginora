@@ -1,6 +1,8 @@
 // Pure helpers for hands-free conversation: what a spoken phrase means, the
 // spoken greeting, and reply text cleaned up for text-to-speech.
 
+import { normaliseCode, parseTimetable } from "../study/parse";
+
 export type VoiceIntent =
   | { kind: "confirm"; approved: boolean }
   | { kind: "stop" }
@@ -30,10 +32,22 @@ const SCREENS: { words: RegExp; route: string; label: string }[] = [
   { words: /^(history|conversations?|old chats?)$/, route: "/history", label: "your conversations" },
   { words: /^(documents?|files?)$/, route: "/documents", label: "Documents" },
   { words: /^(new task|add (a )?task)$/, route: "/task/new", label: "a new task" },
+  { words: /^(study|study mode|timetable|my timetable|lectures?|classes)$/, route: "/study", label: "Study" },
+  { words: /^(courses?|my courses|semesters?)$/, route: "/study/courses", label: "your courses" },
+  { words: /^(add (my )?timetable|import (my )?timetable)$/, route: "/study/import", label: "Add timetable" },
+  { words: /^(exam plan|exam prep|plan my exams?|plan my exam prep|study plan)$/, route: "/study/plan", label: "the exam plan" },
+  { words: /^(day types?)$/, route: "/study/day-types", label: "Day types" },
+  { words: /^(error log|errors|my errors|plan tomorrow)$/, route: "/study/review", label: "the error log" },
+  { words: /^(weekly review|weakest course|my weakest course)$/, route: "/study/review?weekly=1", label: "the weekly review, with your weakest course" },
+  { words: /^(study settings)$/, route: "/study/settings", label: "Study settings" },
 ];
 const OPEN = /^(open|show( me)?|go to|take me to|bring up)\s+(the\s+|my\s+)?(.+)$/i;
 // Page actions said without "open": "plan my week", "reset my day".
-const DIRECT = /^(?:let'?s\s+)?(plan my week|reset my day|start (?:a )?focus(?: session)?)$/i;
+const DIRECT = /^(?:let'?s\s+)?(plan my week|reset my day|start (?:a )?focus(?: session)?|plan my exams?(?: prep)?|what'?s my weakest course|which is my weakest course)$/i;
+// "open my CSC201 notes", "log a practice session for MTH101".
+const COURSE = /^(?:open|show(?: me)?|go to|log an? practice(?: session)? for|practi[sc]e)\s+(?:my\s+)?([a-z]{2,4}\s?-?\d{3}[a-z]?)\b/i;
+// "add my lecture CSC201 Mondays 8 to 10": straight to the timetable review.
+const ADD_CLASS = /^(?:add|put|set|save)\b.*\b(?:lectures?|class(?:es)?|labs?|practicals?|tutorials?|timetable)\b/i;
 
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|confirm|do it|go ahead|please do|sounds good)\b/i;
 const NO = /^(no|nope|cancel|don'?t|do not|never ?mind|not now)\b/i;
@@ -44,7 +58,15 @@ export function interpretVoice(text: string, pendingConfirmation: boolean): Voic
   const said = text.trim().replace(/[.!?]+$/, "");
   if (STOP.test(said)) return { kind: "stop" };
   if (/^(go )?back$/i.test(said)) return { kind: "open", route: "back", label: "back" };
-  const direct = DIRECT.exec(said)?.[1]?.toLowerCase().replace(/^start (a )?focus.*/, "focus");
+  const course = COURSE.exec(said);
+  if (course) {
+    const code = normaliseCode(course[1]);
+    if (code) return { kind: "open", route: `/study/course?code=${code}`, label: code };
+  }
+  if (ADD_CLASS.test(said) && parseTimetable(said).length) {
+    return { kind: "open", route: `/study/import?text=${encodeURIComponent(said)}`, label: "your timetable to check" };
+  }
+  const direct = DIRECT.exec(said)?.[1]?.toLowerCase().replace(/^start (a )?focus.*/, "focus").replace(/^what'?s |^which is /, "").replace(/^plan my exams?.*/, "plan my exams");
   const target = (OPEN.exec(said)?.[4] ?? direct)?.toLowerCase().trim().replace(/ (page|screen|tab)$/, "");
   const screen = target ? SCREENS.find((s) => s.words.test(target)) : undefined;
   if (screen) return { kind: "open", route: screen.route, label: screen.label };

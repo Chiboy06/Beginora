@@ -1,0 +1,191 @@
+// Practice log for one course: questions the student types, past-paper
+// questions marked out of N (for example 5/10), and questions made from the
+// notes. Self-marking with Got it / Partly / Missed and how sure they were;
+// the model can suggest a mark. Misses and unsure answers go to the error log.
+
+import { useCallback, useState } from "react";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { v4 as uuid } from "uuid";
+import { Button, Card, Chip, SectionTitle, kit } from "../../components/Kit";
+import { GlassScreen } from "../../components/GlassSurface";
+import { VoiceButton } from "../../components/VoiceButton";
+import { deletePractice, getCourse, getNotes, getPractice, logError, savePractice } from "../../lib/study/db";
+import { generateQuestions, suggestMark } from "../../lib/study/ai";
+import { accuracyOf, markFromScore, needsErrorLog } from "../../lib/study/score";
+import type { Course, Mark, PracticeItem } from "../../lib/study/types";
+import { colors, radii, spacing, typography } from "../../lib/theme";
+import { nowMs } from "../../lib/study/recurrence";
+
+const MARKS: { key: Mark; label: string }[] = [
+  { key: "got", label: "Got it" },
+  { key: "partly", label: "Partly" },
+  { key: "missed", label: "Missed" },
+];
+
+export default function PracticeScreen() {
+  const { courseId } = useLocalSearchParams<{ courseId: string }>();
+  const [course, setCourse] = useState<Course | null>(null);
+  const [items, setItems] = useState<PracticeItem[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [form, setForm] = useState({ question: "", solution: "", outOf: "", past: false });
+
+  const load = useCallback(() => {
+    void (async () => {
+      setCourse(await getCourse(courseId));
+      setItems(await getPractice(courseId));
+    })().catch(() => {});
+  }, [courseId]);
+  useFocusEffect(load);
+
+  const add = async () => {
+    if (!form.question.trim()) return;
+    const outOf = Number(form.outOf) || null;
+    await savePractice({
+      id: uuid(), courseId, topic: null, question: form.question.trim(), solution: form.solution.trim() || null, answer: null,
+      source: form.past ? "past" : "typed", mark: null, sure: null, score: null, outOf, createdAt: nowMs(), markedAt: null,
+    });
+    setForm({ question: "", solution: "", outOf: "", past: form.past });
+    load();
+  };
+
+  const generate = async () => {
+    setBusy("Writing questions from your notes…");
+    try {
+      const notes = await getNotes(courseId);
+      const text = notes.map((n) => `${n.title}\n${n.body}\n${n.images.map((i) => i.reading ?? "").join("\n")}`).join("\n\n");
+      if (!text.trim()) return Alert.alert("No notes", "Write a note for this course first.");
+      const qs = await generateQuestions({ course: course?.code ?? "", topic: null, notes: text });
+      for (const q of qs) {
+        await savePractice({ id: uuid(), courseId, topic: null, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null, score: null, outOf: null, createdAt: nowMs(), markedAt: null });
+      }
+      load();
+    } catch (e) {
+      Alert.alert("Questions", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const marked = items.map(accuracyOf).filter((a): a is number => a !== null).slice(0, 20);
+  const avg = marked.length ? Math.round((marked.reduce((a, b) => a + b, 0) / marked.length) * 100) : null;
+
+  return (
+    <GlassScreen>
+      <Stack.Screen options={{ title: course ? `${course.code} practice` : "Practice" }} />
+      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
+        <Text style={kit.sub}>{items.length} questions{avg !== null ? ` · ${avg}% on the last ${marked.length} marked` : ""}</Text>
+        <Button label="Make questions from my notes" icon="sparkles-outline" onPress={() => void generate()} disabled={!!busy} />
+        {busy && (
+          <View style={styles.row}>
+            <ActivityIndicator color={colors.accent} />
+            <Text style={kit.muted}>{busy}</Text>
+          </View>
+        )}
+
+        {items.map((p) => (
+          <PracticeRow key={p.id} item={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} onChanged={load} />
+        ))}
+
+        <SectionTitle>Add a question</SectionTitle>
+        <Card style={{ gap: spacing.sm }}>
+          <View style={kit.chips}>
+            <Chip label="My question" selected={!form.past} onPress={() => setForm({ ...form, past: false })} />
+            <Chip label="Past paper" selected={form.past} onPress={() => setForm({ ...form, past: true })} />
+          </View>
+          <View style={styles.row}>
+            <TextInput value={form.question} onChangeText={(question) => setForm({ ...form, question })} placeholder="Question" placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex]} multiline accessibilityLabel="Question" />
+            <VoiceButton onTranscript={(t) => setForm((f) => ({ ...f, question: f.question ? `${f.question} ${t}` : t }))} />
+          </View>
+          <TextInput value={form.solution} onChangeText={(solution) => setForm({ ...form, solution })} placeholder="Worked solution (optional)" placeholderTextColor={colors.textPlaceholder} style={kit.input} multiline accessibilityLabel="Worked solution" />
+          {form.past && <TextInput value={form.outOf} onChangeText={(outOf) => setForm({ ...form, outOf })} placeholder="Marks available, e.g. 10" placeholderTextColor={colors.textPlaceholder} keyboardType="number-pad" style={kit.input} accessibilityLabel="Marks available" />}
+          <Button label="Add" kind="secondary" onPress={() => void add()} disabled={!form.question.trim()} />
+        </Card>
+      </ScrollView>
+    </GlassScreen>
+  );
+}
+
+function PracticeRow({ item, open, onToggle, onChanged }: { item: PracticeItem; open: boolean; onToggle: () => void; onChanged: () => void }) {
+  const [answer, setAnswer] = useState(item.answer ?? "");
+  const [score, setScore] = useState(item.score?.toString() ?? "");
+  const [outOf, setOutOf] = useState(item.outOf?.toString() ?? "");
+  const [sure, setSure] = useState(item.sure ?? 2);
+  const [tip, setTip] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [showSolution, setShowSolution] = useState(false);
+
+  const finish = async (mark: Mark, s: number | null, n: number | null) => {
+    const next = { ...item, answer: answer.trim() || null, mark, sure, score: s, outOf: n, markedAt: nowMs() };
+    await savePractice(next);
+    if (needsErrorLog(mark, sure)) await logError({ courseId: item.courseId, topic: item.topic, text: item.question, practiceId: item.id });
+    onChanged();
+    onToggle();
+  };
+
+  const byScore = () => {
+    const s = Number(score);
+    const n = Number(outOf);
+    if (!(n > 0) || !(s >= 0) || s > n) return Alert.alert("Marks", "Enter marks like 5 out of 10.");
+    void finish(markFromScore(s, n), s, n);
+  };
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      const r = await suggestMark({ question: item.question, solution: item.solution, answer });
+      setTip(r ? `Suggested: ${MARKS.find((m) => m.key === r.mark)?.label}. ${r.why}` : "No model is available to suggest a mark.");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const status = item.score !== null && item.outOf ? `${item.score}/${item.outOf}` : item.mark ? MARKS.find((m) => m.key === item.mark)?.label : "Not marked";
+
+  return (
+    <View style={styles.item}>
+      <TouchableOpacity onPress={onToggle} accessibilityRole="button" style={styles.head}>
+        <Text style={[styles.text, styles.flex]} numberOfLines={open ? undefined : 2}>{item.question}</Text>
+        <Text style={[kit.muted, item.mark === "missed" && { color: colors.error }]}>{status}</Text>
+      </TouchableOpacity>
+      {open && (
+        <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
+          <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" placeholderTextColor={colors.textPlaceholder} style={[kit.input, { minHeight: 70, textAlignVertical: "top" }]} multiline accessibilityLabel="Your answer" />
+          {item.solution && <Button label={showSolution ? "Hide solution" : "Show worked solution"} kind="quiet" onPress={() => setShowSolution((s) => !s)} />}
+          {showSolution && <Text style={styles.solution}>{item.solution}</Text>}
+          {answer.trim().length > 0 && (checking ? <ActivityIndicator color={colors.accent} /> : <Button label="Suggest a mark" kind="quiet" icon="sparkles-outline" onPress={() => void check()} />)}
+          {tip && <Text style={kit.muted}>{tip} You decide.</Text>}
+          <Text style={kit.fieldLabel}>How sure were you?</Text>
+          <View style={kit.chips}>
+            {[1, 2, 3].map((n) => (
+              <Chip key={n} label={["Guessing", "Fairly", "Very"][n - 1]} selected={sure === n} onPress={() => setSure(n)} />
+            ))}
+          </View>
+          <View style={styles.row}>
+            {MARKS.map((m) => (
+              <Button key={m.key} label={m.label} kind={m.key === "got" ? "primary" : "secondary"} onPress={() => void finish(m.key, null, null)} style={styles.flex} />
+            ))}
+          </View>
+          <Text style={kit.fieldLabel}>Or marks</Text>
+          <View style={styles.row}>
+            <TextInput value={score} onChangeText={setScore} placeholder="5" placeholderTextColor={colors.textPlaceholder} keyboardType="decimal-pad" style={[kit.input, styles.flex]} accessibilityLabel="Marks scored" />
+            <Text style={styles.text}>out of</Text>
+            <TextInput value={outOf} onChangeText={setOutOf} placeholder="10" placeholderTextColor={colors.textPlaceholder} keyboardType="decimal-pad" style={[kit.input, styles.flex]} accessibilityLabel="Marks available" />
+            <Button label="Save" kind="secondary" onPress={byScore} />
+          </View>
+          <Button label="Delete question" kind="danger" onPress={() => void deletePractice(item.id).then(onChanged)} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  row: { flexDirection: "row", gap: spacing.sm, alignItems: "center" },
+  item: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.md },
+  head: { flexDirection: "row", gap: spacing.sm, alignItems: "center", minHeight: 44 },
+  text: { ...typography.body, color: colors.textPrimary },
+  solution: { ...typography.subheadline, color: colors.textSecondary, backgroundColor: colors.surfaceMuted, padding: spacing.md, borderRadius: radii.md },
+});
