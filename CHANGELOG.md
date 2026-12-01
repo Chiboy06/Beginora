@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.2.19] — Study mode
+
+### Added
+- **A Study tab** (the fifth tab) for university and college students anywhere.
+  - A **day view** and a **week grid**, coloured by course. The weakest course is shown with its reasons, and errors due for review are counted.
+  - Times are stored in the time zone detected on the phone, so a 08:30 lecture stays 08:30 there.
+- **Semesters and courses.** Add courses by voice or typing ("CSC201 Data Structures 3 units"). Each course has units, in person or online, a place, a colour, a confidence rating (1–5), an exam date and its topics from the synopsis. **Archiving a semester** hides its courses, timetable and alerts but keeps everything.
+- **Timetable input** by voice (main), typing, **PDF** or **photo**. Rules read it first; the phone model, then the online model, tidy text the rules cannot read. Everything is shown for review before saving. Saying "Add my lecture CSC201 Mondays 8 to 10" in Talk opens the review directly.
+- **Blocks with several times** (for example Mon/Tue/Thu 19:00 and the other days 20:00), date ranges, several alerts each (30 and 10 minutes before), a session checklist, and logging of past sessions.
+- **Alerts on a rolling 14 days**, topped up whenever Study opens, because Android limits waiting alarms.
+- **Day types** (Lecture day, Free day, Weekend deep work) with their blocks, a default per weekday and a different type for any one date.
+- **Exam plan:** fills the day-type blocks from a start date up to the exams with topic study, lecture review, timed mocks, the daily error log and weekly review; the day before an exam goes to that course and the weakest course gets extra slots near the end. Every block can be removed before saving.
+- **Notes** in Markdown with code blocks and **LaTeX equations** (KaTeX, drawn offline), plus formula sheets. Dictate into a note.
+- **Your own diagrams in notes.** Add a photo or a camera shot; the AI says what it shows and what looks wrong or missing compared with the note. Local first: an optional on-phone vision model (SmolVLM 500M, about 546 MB, in Study settings), then the online model if it accepts images.
+- **Listen to a note** like a podcast: play, pause, back and forward a sentence, and speed. Equations are read in words.
+- **"Talk me through it":** a spoken walk-through of a note, one idea at a time with a check question; answer or ask by voice or typing.
+- **Flashcards with a memory palace:** cards with a place on a route you know and a vivid picture (the model can suggest one); review the due cards, or walk the palace in order. Cards can be made from a note.
+- **Practice log:** your own questions, past-paper questions **marked out of N** (for example 5/10), and questions made from your notes. Self-mark Got it / Partly / Missed with how sure you were; the model can suggest a mark. Misses and unsure answers go to the error log.
+- **Error log and spaced review:** fixed (1, 3, 7, 14, 30 days) or adaptive (SM-2), chosen in Study settings. The "Error log & plan tomorrow" screen shows what is due, the formula sheets for those courses and tomorrow's blocks; the **Weekly review** shows minutes, accuracy and errors per course.
+- **Weakest course score:** 40% low confidence, 35% low accuracy on the last 20 questions and 25% open errors, raised when an exam is within 14 days.
+- **Study by voice:** "open my CSC201 notes", "log a practice session for MTH101", "what's my weakest course", "plan my exam prep", "open study".
+
+### Notes
+- **New dependencies:** `react-native-webview` 14.0.1, `expo-image-picker` 58.0.10 (both native) and `katex` 0.19.1. **A new APK build is required.**
+- Database migration 8 adds the Study tables; existing data is untouched.
+
+---
+
 ## [0.2.18] — Voice that feels like a conversation
 
 ### Changed

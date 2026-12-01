@@ -60,8 +60,13 @@ export function wantsOnline(mode: "off" | "fallback" | "always", modelReady: boo
 
 export class OnlineError extends Error {}
 
+// Text, or text plus pictures for models that accept images.
+export type RemoteMessage =
+  | CompletionMessage
+  | { role: "user"; content: ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] };
+
 export async function remoteGenerate(
-  messages: CompletionMessage[],
+  messages: RemoteMessage[],
   opts: { maxTokens?: number; temperature?: number; topP?: number } = {},
   settings?: OnlineSettings,
 ): Promise<CompletionResult> {

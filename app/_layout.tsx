@@ -262,6 +262,18 @@ export default function RootLayout() {
           <Stack.Screen name="routines/[id]" options={{ title: "Routine" }} />
           <Stack.Screen name="journal/index" options={{ title: "Mood & journal" }} />
           <Stack.Screen name="journal/new" options={{ title: "Journal entry", presentation: "modal" }} />
+          <Stack.Screen name="study/courses" options={{ title: "Courses" }} />
+          <Stack.Screen name="study/course" options={{ title: "Course" }} />
+          <Stack.Screen name="study/event" options={{ title: "Block" }} />
+          <Stack.Screen name="study/import" options={{ title: "Add timetable" }} />
+          <Stack.Screen name="study/day-types" options={{ title: "Day types" }} />
+          <Stack.Screen name="study/plan" options={{ title: "Exam plan" }} />
+          <Stack.Screen name="study/note" options={{ title: "Note" }} />
+          <Stack.Screen name="study/tutor" options={{ title: "Walk-through" }} />
+          <Stack.Screen name="study/cards" options={{ title: "Flashcards" }} />
+          <Stack.Screen name="study/practice" options={{ title: "Practice" }} />
+          <Stack.Screen name="study/review" options={{ title: "Error log" }} />
+          <Stack.Screen name="study/settings" options={{ title: "Study settings" }} />
 
           {/* Utility screens */}
           <Stack.Screen name="connectors" options={{ title: "Permissions" }} />

@@ -96,6 +96,14 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="study"
+        options={{
+          title: "Study",
+          tabBarLabel: "Study",
+          tabBarIcon: tabIcon("school", "school-outline"),
+        }}
+      />
+      <Tabs.Screen
         name="settings"
         options={{
           title: "Settings",

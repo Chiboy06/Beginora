@@ -2,14 +2,14 @@
   "expo": {
     "name": "Beginora",
     "slug": "beginora",
-    "version": "0.2.18",
+    "version": "0.2.19",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "beginora",
     "android": {
       "package": "app.beginora.android",
-      "versionCode": 20,
+      "versionCode": 21,
       "adaptiveIcon": {
         "backgroundColor": "#F7F4EF",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -73,6 +73,14 @@
           "microphonePermission": "Allow Beginora to hear you when you talk to it.",
           "speechRecognitionPermission": "Allow Beginora to turn what you say into text.",
           "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox", "com.google.android.as"]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Beginora to use your photos of diagrams and timetables.",
+          "cameraPermission": "Allow Beginora to take photos of diagrams and timetables.",
+          "microphonePermission": false
         }
       ],
       "llama.rn",

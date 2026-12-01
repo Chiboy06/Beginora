@@ -195,6 +195,130 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       ALTER TABLE tasks ADD COLUMN project TEXT;
     `,
   },
+  {
+    // Study mode: semesters and courses, the timetable and study blocks, day
+    // types, notes, practice questions, the error log, logged sessions and
+    // flashcards (with memory-palace places).
+    // Lists and rules are JSON text; lib/study/db.ts reads and writes them.
+    version: 8,
+    sql: `
+      CREATE TABLE IF NOT EXISTS semesters (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        starts_on TEXT,
+        ends_on TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS courses (
+        id TEXT PRIMARY KEY,
+        semester_id TEXT NOT NULL,
+        code TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        credits REAL,
+        mode TEXT NOT NULL DEFAULT 'in_person',
+        location TEXT,
+        colour TEXT NOT NULL,
+        confidence INTEGER NOT NULL DEFAULT 3,
+        topics TEXT NOT NULL DEFAULT '[]',
+        exam_at INTEGER,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_courses_semester ON courses(semester_id);
+      CREATE TABLE IF NOT EXISTS study_events (
+        id TEXT PRIMARY KEY,
+        course_id TEXT,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        rules TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT,
+        tz TEXT NOT NULL,
+        alerts TEXT NOT NULL DEFAULT '[]',
+        location TEXT,
+        checklist TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_study_events_course ON study_events(course_id);
+      CREATE TABLE IF NOT EXISTS day_types (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        blocks TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS study_days (
+        key TEXT PRIMARY KEY,
+        day_type_id TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS study_notes (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL,
+        topic TEXT,
+        title TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'note',
+        images TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_study_notes_course ON study_notes(course_id, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS practice_items (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL,
+        topic TEXT,
+        question TEXT NOT NULL,
+        solution TEXT,
+        answer TEXT,
+        source TEXT NOT NULL DEFAULT 'typed',
+        mark TEXT,
+        sure INTEGER,
+        score REAL,
+        out_of REAL,
+        created_at INTEGER NOT NULL,
+        marked_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_practice_course ON practice_items(course_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS study_errors (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL,
+        topic TEXT,
+        text TEXT NOT NULL,
+        practice_id TEXT,
+        resolved INTEGER NOT NULL DEFAULT 0,
+        reps INTEGER NOT NULL DEFAULT 0,
+        ease REAL NOT NULL DEFAULT 2.5,
+        interval_days REAL NOT NULL DEFAULT 0,
+        due_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_study_errors_due ON study_errors(resolved, due_at);
+      CREATE TABLE IF NOT EXISTS study_logs (
+        id TEXT PRIMARY KEY,
+        course_id TEXT,
+        event_id TEXT,
+        date TEXT NOT NULL,
+        minutes INTEGER NOT NULL,
+        note TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_study_logs_date ON study_logs(date);
+      CREATE TABLE IF NOT EXISTS flashcards (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL,
+        topic TEXT,
+        front TEXT NOT NULL,
+        back TEXT NOT NULL,
+        place TEXT,
+        picture TEXT,
+        reps INTEGER NOT NULL DEFAULT 0,
+        ease REAL NOT NULL DEFAULT 2.5,
+        interval_days REAL NOT NULL DEFAULT 0,
+        due_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_flashcards_due ON flashcards(course_id, due_at);
+    `,
+  },
 ];
 
 // Exported for testing. Applies every migration whose version exceeds the DB's

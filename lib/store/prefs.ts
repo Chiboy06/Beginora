@@ -270,4 +270,34 @@ export const prefs = {
     if (v) storage.set("mood_checkin_id", v);
     else storage.delete("mood_checkin_id");
   },
+
+  // Study mode: how errors come back for review, and the alerts now waiting.
+  get studyReviewMode(): "fixed" | "adaptive" {
+    return storage.getString("study_review_mode") === "adaptive" ? "adaptive" : "fixed";
+  },
+  set studyReviewMode(v: "fixed" | "adaptive") {
+    storage.set("study_review_mode", v);
+  },
+  get studyAlertIds(): string[] {
+    try {
+      return JSON.parse(storage.getString("study_alert_ids") ?? "[]");
+    } catch {
+      return [];
+    }
+  },
+  set studyAlertIds(v: string[]) {
+    storage.set("study_alert_ids", JSON.stringify(v));
+  },
+  // Steps shown on every study block until a block has its own.
+  get studyChecklist(): string[] {
+    try {
+      const v = JSON.parse(storage.getString("study_checklist") ?? "null");
+      return Array.isArray(v) && v.length ? v : ["Learn the topic", "Practise 5 questions"];
+    } catch {
+      return ["Learn the topic", "Practise 5 questions"];
+    }
+  },
+  set studyChecklist(v: string[]) {
+    storage.set("study_checklist", JSON.stringify(v.slice(0, 10)));
+  },
 };

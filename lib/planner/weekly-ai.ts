@@ -37,10 +37,10 @@ export async function reviewWeek(input: {
 // Local first: answers from the phone model (1.5B or more; smaller ones gave
 // worse plans than the word splitter in testing), then from the user's online
 // model. A failed or unusable answer moves on to the next one.
-async function* answers(messages: CompletionMessage[]): AsyncGenerator<{ text: string; source: "phone" | "online" }> {
+export async function* answers(messages: CompletionMessage[], options = OPTIONS): AsyncGenerator<{ text: string; source: "phone" | "online" }> {
   if (isLoaded() && !isTinyModel(getModelInfo().path ?? "")) {
     try {
-      yield { text: (await generate(messages, { ...OPTIONS, enableThinking: false })).text, source: "phone" };
+      yield { text: (await generate(messages, { ...options, enableThinking: false })).text, source: "phone" };
     } catch {
       // Busy or failed: try the online model.
     }
@@ -48,7 +48,7 @@ async function* answers(messages: CompletionMessage[]): AsyncGenerator<{ text: s
   if (prefs.onlineMode !== "off") {
     try {
       const settings = await onlineSettings();
-      if (settings.url && settings.model) yield { text: (await remoteGenerate(messages, OPTIONS, settings)).text, source: "online" };
+      if (settings.url && settings.model) yield { text: (await remoteGenerate(messages, options, settings)).text, source: "online" };
     } catch {
       // Offline or refused: the caller falls back to rules.
     }
