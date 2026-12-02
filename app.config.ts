@@ -20,7 +20,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     ...config,
     name: "Beginora",
-    slug: "beginora",
+    // EAS builds only when the slug matches the linked Expo project's name;
+    // the owner's builds run under the "hunterzzz" project (EAS_SLUG=hunterzzz).
+    slug: process.env.EAS_SLUG?.trim() || "beginora",
     ...(updatesEnabled ? { runtimeVersion: { policy: "appVersion" as const } } : {}),
     updates,
     extra: {
