@@ -38,6 +38,11 @@ export interface DocumentRecord {
   sizeBytes: number;
   chunkCount: number;
   createdAt: number;
+  // File name of the embedding model used at indexing; null for documents
+  // indexed before 0.2.20.
+  embedModel: string | null;
+  courseId: string | null; // Study course this file belongs to
+  fileUri: string | null; // kept original (Study course files only)
 }
 
 // A chunk with its embedding, as needed by the brute-force cosine retriever.
@@ -46,7 +51,9 @@ export interface StoredChunk {
   documentId: string;
   ordinal: number;
   text: string;
+  page: number | null; // PDF page or slide, 1-based; null for one-page files
   embedding: Float32Array;
+  embedModel: string | null;
 }
 
 let db: SQLite.SQLiteDatabase | null = null;
@@ -319,6 +326,81 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX IF NOT EXISTS idx_flashcards_due ON flashcards(course_id, due_at);
     `,
   },
+  {
+    // Embedding models: remember which model indexed each document, and move
+    // already-downloaded embedding GGUFs (MiniLM, BGE, E5, GTE…) that were saved
+    // as chat models back to the embedding role.
+    version: 9,
+    sql: `
+      ALTER TABLE documents ADD COLUMN embed_model TEXT;
+      UPDATE models SET role = 'embedding', is_active = 0
+       WHERE role = 'primary'
+         AND (lower(coalesce(hf_file, file_path)) LIKE '%embed%'
+           OR lower(coalesce(hf_file, file_path)) LIKE '%minilm%'
+           OR lower(coalesce(hf_file, file_path)) LIKE '%bge-%'
+           OR lower(coalesce(hf_file, file_path)) LIKE '%e5-%'
+           OR lower(coalesce(hf_file, file_path)) LIKE '%gte-%');
+    `,
+  },  {
+    // Study v2: course materials (documents tied to a course, with the kept
+    // file and page/slide numbers), cached summaries, course chats, quizzes
+    // and the links to events Beginora wrote into the phone calendar.
+    version: 10,
+    sql: `
+      ALTER TABLE documents ADD COLUMN course_id TEXT;
+      ALTER TABLE documents ADD COLUMN file_uri TEXT;
+      ALTER TABLE chunks ADD COLUMN page INTEGER;
+      CREATE INDEX IF NOT EXISTS idx_documents_course ON documents(course_id);
+      CREATE TABLE IF NOT EXISTS doc_summaries (
+        document_id TEXT PRIMARY KEY,
+        parts TEXT NOT NULL DEFAULT '[]',
+        summary TEXT,
+        topics TEXT NOT NULL DEFAULT '[]',
+        state TEXT NOT NULL DEFAULT 'none',
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS course_summaries (
+        course_id TEXT PRIMARY KEY,
+        summary TEXT NOT NULL,
+        topics TEXT NOT NULL DEFAULT '[]',
+        sources TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS study_chats (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        cites TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_study_chats_course ON study_chats(course_id, created_at);
+      CREATE TABLE IF NOT EXISTS quizzes (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        time_limit_s INTEGER,
+        score REAL,
+        out_of REAL,
+        started_at INTEGER,
+        finished_at INTEGER,
+        created_at INTEGER NOT NULL
+      );
+      ALTER TABLE practice_items ADD COLUMN quiz_id TEXT;
+      ALTER TABLE practice_items ADD COLUMN kind TEXT NOT NULL DEFAULT 'short';
+      ALTER TABLE practice_items ADD COLUMN choices TEXT;
+      ALTER TABLE practice_items ADD COLUMN cite TEXT;
+      CREATE INDEX IF NOT EXISTS idx_practice_quiz ON practice_items(quiz_id);
+      CREATE TABLE IF NOT EXISTS calendar_links (
+        key TEXT PRIMARY KEY,
+        calendar_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        removed_by_user INTEGER NOT NULL DEFAULT 0
+      );
+    `,
+  },
 ];
 
 // Exported for testing. Applies every migration whose version exceeds the DB's
@@ -432,6 +514,17 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 
 // On-disk byte size of the database file, for the diagnostics screen.
 // expo-sqlite stores databases under documentDirectory/SQLite/.
+// Closes the connection so the database file can be replaced (backup restore).
+// The next getDatabase() call opens it again and runs any pending migrations.
+export async function closeDatabase(): Promise<void> {
+  const open = db ?? (dbPromise ? await dbPromise.catch(() => null) : null);
+  db = null;
+  dbPromise = null;
+  await open?.closeAsync();
+}
+
+export const DATABASE_PATH = `${FileSystem.documentDirectory}SQLite/beginora.db`;
+
 export async function getDatabaseSizeBytes(): Promise<number> {
   const path = `${FileSystem.documentDirectory}SQLite/beginora.db`;
   const info = await FileSystem.getInfoAsync(path);
@@ -851,51 +944,57 @@ function bytesToF32(bytes: Uint8Array): Float32Array {
   return new Float32Array(copy.buffer, 0, Math.floor(copy.byteLength / 4));
 }
 
-export async function saveDocument(doc: {
-  id: string;
-  filename: string;
-  mime?: string | null;
-  sizeBytes: number;
-  chunkCount: number;
-}): Promise<void> {
+// Chunk text of one document, in order, for re-embedding with a new model.
+export async function getDocumentChunkTexts(documentId: string): Promise<{ id: string; text: string }[]> {
   const d = await getDatabase();
-  await d.runAsync(
-    `INSERT OR REPLACE INTO documents (id, filename, mime, size_bytes, chunk_count, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    doc.id,
-    doc.filename,
-    doc.mime ?? null,
-    doc.sizeBytes,
-    doc.chunkCount,
-    Date.now(),
+  return d.getAllAsync<{ id: string; text: string }>(
+    "SELECT id, text FROM chunks WHERE document_id = ? ORDER BY ordinal",
+    documentId,
   );
 }
 
-export async function saveChunks(
-  chunks: {
-    id: string;
-    documentId: string;
-    ordinal: number;
-    text: string;
-    tokenCount: number;
-    embedding: Float32Array;
-  }[],
+// Replaces a document's vectors and records the model that made them, atomically.
+export async function replaceEmbeddings(
+  documentId: string,
+  embedModel: string,
+  vectors: { id: string; embedding: Float32Array }[],
 ): Promise<void> {
-  if (chunks.length === 0) return;
+  const d = await getDatabase();
+  await d.withTransactionAsync(async () => {
+    for (const v of vectors) {
+      await d.runAsync("UPDATE chunks SET embedding = ? WHERE id = ?", f32ToBytes(v.embedding), v.id);
+    }
+    await d.runAsync("UPDATE documents SET embed_model = ? WHERE id = ?", embedModel, documentId);
+  });
+}
+
+export interface NewChunk {
+  id: string;
+  documentId: string;
+  ordinal: number;
+  page: number | null;
+  text: string;
+  tokenCount: number;
+  embedding: Float32Array;
+}
+
+// Writes a document and its chunks in one transaction, replacing any chunks the
+// document had before (re-indexing a Study note keeps its id).
+export async function saveDocumentWithChunks(doc: DocumentRecord, chunks: NewChunk[]): Promise<void> {
   const d = await getDatabase();
   const now = Date.now();
   await d.withTransactionAsync(async () => {
+    await d.runAsync("DELETE FROM chunks WHERE document_id = ?", doc.id);
+    await d.runAsync(
+      `INSERT OR REPLACE INTO documents (id, filename, mime, size_bytes, chunk_count, created_at, embed_model, course_id, file_uri)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      doc.id, doc.filename, doc.mime, doc.sizeBytes, doc.chunkCount, doc.createdAt, doc.embedModel, doc.courseId, doc.fileUri,
+    );
     for (const c of chunks) {
       await d.runAsync(
-        `INSERT OR REPLACE INTO chunks (id, document_id, ordinal, text, token_count, embedding, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        c.id,
-        c.documentId,
-        c.ordinal,
-        c.text,
-        c.tokenCount,
-        f32ToBytes(c.embedding),
-        now,
+        `INSERT INTO chunks (id, document_id, ordinal, page, text, token_count, embedding, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        c.id, c.documentId, c.ordinal, c.page, c.text, c.tokenCount, f32ToBytes(c.embedding), now,
       );
     }
   });
@@ -910,8 +1009,11 @@ export async function getDocuments(): Promise<DocumentRecord[]> {
     size_bytes: number;
     chunk_count: number;
     created_at: number;
+    embed_model: string | null;
+    course_id: string | null;
+    file_uri: string | null;
   }>(
-    `SELECT id, filename, mime, size_bytes, chunk_count, created_at
+    `SELECT id, filename, mime, size_bytes, chunk_count, created_at, embed_model, course_id, file_uri
      FROM documents ORDER BY created_at DESC`,
   );
   return rows.map((r) => ({
@@ -921,6 +1023,9 @@ export async function getDocuments(): Promise<DocumentRecord[]> {
     sizeBytes: r.size_bytes,
     chunkCount: r.chunk_count,
     createdAt: r.created_at,
+    embedModel: r.embed_model,
+    courseId: r.course_id,
+    fileUri: r.file_uri,
   }));
 }
 
@@ -933,17 +1038,20 @@ export async function deleteDocument(id: string): Promise<void> {
   });
 }
 
-// Loads every embedded chunk for the brute-force cosine retriever. Personal-scale
-// corpora (dozens of docs, a few thousand chunks) fit comfortably in memory.
-export async function getAllChunks(): Promise<StoredChunk[]> {
-  const d = await getDatabase();
-  const rows = await d.getAllAsync<{
-    id: string;
-    document_id: string;
-    ordinal: number;
-    text: string;
-    embedding: Uint8Array | null;
-  }>(`SELECT id, document_id, ordinal, text, embedding FROM chunks`);
+type ChunkRow = {
+  id: string;
+  document_id: string;
+  ordinal: number;
+  page: number | null;
+  text: string;
+  embedding: Uint8Array | null;
+  embed_model: string | null;
+};
+
+const CHUNK_SELECT = `SELECT c.id, c.document_id, c.ordinal, c.page, c.text, c.embedding, d.embed_model
+  FROM chunks c LEFT JOIN documents d ON d.id = c.document_id`;
+
+function toChunks(rows: ChunkRow[]): StoredChunk[] {
   const out: StoredChunk[] = [];
   for (const r of rows) {
     if (!r.embedding) continue;
@@ -951,11 +1059,32 @@ export async function getAllChunks(): Promise<StoredChunk[]> {
       id: r.id,
       documentId: r.document_id,
       ordinal: r.ordinal,
+      page: r.page,
       text: r.text,
       embedding: bytesToF32(r.embedding),
+      embedModel: r.embed_model,
     });
   }
   return out;
+}
+
+// Loads every embedded chunk for the brute-force cosine retriever. Personal-scale
+// corpora (dozens of docs, a few thousand chunks) fit comfortably in memory.
+export async function getAllChunks(): Promise<StoredChunk[]> {
+  const d = await getDatabase();
+  return toChunks(await d.getAllAsync<ChunkRow>(CHUNK_SELECT));
+}
+
+// Chunks of one Study course's files and notes only.
+export async function getCourseChunks(courseId: string): Promise<StoredChunk[]> {
+  const d = await getDatabase();
+  return toChunks(await d.getAllAsync<ChunkRow>(`${CHUNK_SELECT} WHERE d.course_id = ?`, courseId));
+}
+
+// One document's chunks in reading order, for the Study reader and summaries.
+export async function getDocumentChunks(documentId: string): Promise<{ id: string; ordinal: number; page: number | null; text: string }[]> {
+  const d = await getDatabase();
+  return d.getAllAsync("SELECT id, ordinal, page, text FROM chunks WHERE document_id = ? ORDER BY ordinal", documentId);
 }
 
 // --- MCP clients (Fase 6) ---

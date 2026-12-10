@@ -1,6 +1,6 @@
 // "Talk me through it": the model walks the student through a note out loud,
-// one idea at a time with a check question. The student answers or asks by
-// voice (or types), and the tutor carries on. Local first: phone model, then
+// one idea at a time with a check question. It waits for a tap before talking.
+// The student answers or asks by voice (or types), and the tutor carries on. Local first: phone model, then
 // online. Without either, the note can still be read aloud.
 
 import { useEffect, useRef, useState, type ComponentRef } from "react";
@@ -26,7 +26,6 @@ export default function TutorScreen() {
   const [heard, setHeard] = useState("");
   const [typed, setTyped] = useState("");
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const started = useRef(false);
 
   const next = async (n: StudyNote, code: string, history: TutorTurn[]) => {
     setThinking(true);
@@ -50,16 +49,11 @@ export default function TutorScreen() {
       setNote(n);
       const c = await getCourse(n.courseId);
       setCourse(c?.code ?? "");
-      if (!started.current) {
-        started.current = true;
-        await next(n, c?.code ?? "", []);
-      }
     })().catch(() => {});
     return () => {
       Speech.stop();
       stopListening();
     };
-    // Runs once per note; next() reads its inputs as arguments.
   }, [noteId]);
 
   const say = async (text: string) => {
@@ -99,6 +93,9 @@ export default function TutorScreen() {
             )}
           </View>
         ))}
+        {!turns.length && !thinking && note && (
+          <Button label="Start walk-through" onPress={() => void next(note, course, [])} />
+        )}
         {thinking && <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.md }} />}
         {listening && <Text style={kit.muted}>{heard || "Listening…"}</Text>}
       </ScrollView>

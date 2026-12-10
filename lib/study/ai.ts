@@ -3,11 +3,53 @@
 // timetable the rules could not read. Every answer is checked before use.
 
 import { answers } from "../planner/weekly-ai";
+import { isLoaded } from "../llm/llm-engine";
+import { onlineSettings } from "../llm/remote-engine";
+import { prefs } from "../store/prefs";
 import { readImage } from "../llm/vision-engine";
 import { parseTimetable, timetableMessages, type DraftEvent } from "./parse";
 import type { Mark } from "./types";
 
+export const NO_MODEL =
+  "No AI model is ready. In Settings, tap Download a Model, or set up Online model and API key.";
+
+// True when a phone model is loaded or an online model is set up and allowed.
+export async function aiReady(): Promise<boolean> {
+  if (isLoaded()) return true;
+  if (prefs.onlineMode === "off") return false;
+  const s = await onlineSettings().catch(() => null);
+  return Boolean(s?.url && s?.model);
+}
+
+async function needModel(): Promise<void> {
+  if (!(await aiReady())) throw new Error(NO_MODEL);
+}
+
+// Study answers are format-checked, so small phone models (LFM2.5 1.2B, Qwen3
+// 0.6B) are allowed. If no answer is usable, try once more, cooler, which
+// helps small models keep the required shape.
+async function* studyAnswers(messages: Parameters<typeof answers>[0], options: { maxTokens: number; temperature: number }) {
+  yield* answers(messages, options, { allowTiny: true });
+  if (options.temperature > 0.2) yield* answers(messages, { ...options, temperature: 0.2 }, { allowTiny: true });
+}
+
 const strip = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+
+// Free text from the model for Study (summaries, chat). Throws NO_MODEL when no
+// model is ready, or an error when no answer was long enough to use.
+export async function studyWrite(
+  system: string,
+  user: string,
+  options: { maxTokens: number; temperature: number },
+  minChars = 20,
+): Promise<{ text: string; source: "phone" | "online" }> {
+  await needModel();
+  for await (const a of studyAnswers([{ role: "system", content: system }, { role: "user", content: user }], options)) {
+    const text = strip(a.text);
+    if (text.length >= minChars) return { text, source: a.source };
+  }
+  throw new Error("The model gave no usable answer. Try again, or try a larger model.");
+}
 
 // "Q: ... A: ..." pairs; small models keep this shape better than JSON.
 export function parseQuestions(text: string): { question: string; solution: string | null }[] {
@@ -22,6 +64,7 @@ export function parseQuestions(text: string): { question: string; solution: stri
 }
 
 export async function generateQuestions(input: { course: string; topic: string | null; notes: string; count?: number }): Promise<{ question: string; solution: string | null }[]> {
+  await needModel();
   const n = input.count ?? 5;
   const messages = [
     {
@@ -33,11 +76,11 @@ export async function generateQuestions(input: { course: string; topic: string |
       content: `Course: ${input.course}${input.topic ? `\nTopic: ${input.topic}` : ""}\nNotes:\n${input.notes.slice(0, 5000)}`,
     },
   ];
-  for await (const a of answers(messages, { maxTokens: 1500, temperature: 0.4 })) {
+  for await (const a of studyAnswers(messages, { maxTokens: 1500, temperature: 0.4 })) {
     const qs = parseQuestions(a.text);
     if (qs.length) return qs.slice(0, n);
   }
-  throw new Error("No model gave usable questions. Load a phone model of 1.7B or more, or turn on an online model.");
+  throw new Error("The model's answer could not be read as questions. Try again, or try a larger model.");
 }
 
 // A suggested mark; the student has the final say.
@@ -52,7 +95,7 @@ export async function suggestMark(input: { question: string; solution: string | 
       content: `Question: ${input.question}\n${input.solution ? `Worked answer: ${input.solution}\n` : ""}Student's answer: ${input.answer}`,
     },
   ];
-  for await (const a of answers(messages, { maxTokens: 120, temperature: 0.1 })) {
+  for await (const a of studyAnswers(messages, { maxTokens: 120, temperature: 0.1 })) {
     const t = strip(a.text);
     const m = t.match(/\b(GOT|PARTLY|MISSED)\b/i);
     if (m) return { mark: m[1].toLowerCase() as Mark, why: t.replace(m[0], "").replace(/^[\s:.,-]+/, "").slice(0, 300) };
@@ -82,7 +125,7 @@ export async function readTimetablePhoto(uri: string): Promise<string> {
 export async function readTimetable(text: string): Promise<{ events: DraftEvent[]; source: "rules" | "phone" | "online" }> {
   const byRules = parseTimetable(text);
   if (byRules.length) return { events: byRules, source: "rules" };
-  for await (const a of answers(timetableMessages(text), { maxTokens: 1200, temperature: 0.1 })) {
+  for await (const a of studyAnswers(timetableMessages(text), { maxTokens: 1200, temperature: 0.1 })) {
     const events = parseTimetable(strip(a.text));
     if (events.length) return { events, source: a.source };
   }
@@ -97,6 +140,7 @@ export interface TutorTurn {
 // The spoken walk-through of a note: one idea at a time, then a check
 // question; the student can interrupt with their own question by voice.
 export async function tutorReply(input: { course: string; title: string; note: string; turns: TutorTurn[] }): Promise<{ text: string; source: "phone" | "online" }> {
+  await needModel();
   const messages = [
     {
       role: "system" as const,
@@ -109,15 +153,16 @@ export async function tutorReply(input: { course: string; title: string; note: s
       ? [{ role: "user" as const, content: "Please walk me through this note from the start." }]
       : input.turns.slice(-10).map((t) => ({ role: t.role === "tutor" ? ("assistant" as const) : ("user" as const), content: t.text }))),
   ];
-  for await (const a of answers(messages, { maxTokens: 400, temperature: 0.5 })) {
+  for await (const a of studyAnswers(messages, { maxTokens: 400, temperature: 0.5 })) {
     const text = strip(a.text).replace(/[*#`_]/g, "");
     if (text.length > 10) return { text, source: a.source };
   }
-  throw new Error("The walk-through needs a phone model of 1.7B or more, or an online model. You can still listen to the note read aloud.");
+  throw new Error("The model gave no usable reply. Try again, or listen to the note read aloud instead.");
 }
 
 // Flashcards from a note, in the same Q/A form as practice questions.
 export async function generateCards(input: { course: string; notes: string; count?: number }): Promise<{ front: string; back: string }[]> {
+  await needModel();
   const n = input.count ?? 8;
   const messages = [
     {
@@ -126,11 +171,11 @@ export async function generateCards(input: { course: string; notes: string; coun
     },
     { role: "user" as const, content: `Course: ${input.course}\nNotes:\n${input.notes.slice(0, 5000)}` },
   ];
-  for await (const a of answers(messages, { maxTokens: 1200, temperature: 0.4 })) {
+  for await (const a of studyAnswers(messages, { maxTokens: 1200, temperature: 0.4 })) {
     const cards = parseQuestions(a.text).filter((q) => q.solution).map((q) => ({ front: q.question.slice(0, 300), back: q.solution!.slice(0, 600) }));
     if (cards.length) return cards.slice(0, n);
   }
-  throw new Error("No model gave usable cards. Load a phone model of 1.7B or more, or turn on an online model.");
+  throw new Error("The model's answer could not be read as cards. Try again, or try a larger model.");
 }
 
 // A vivid, odd picture that ties the front of a card to its back, for the
@@ -143,9 +188,132 @@ export async function suggestPicture(front: string, back: string, place: string 
     },
     { role: "user" as const, content: `Cue: ${front}\nAnswer: ${back}${place ? `\nPlace: ${place}` : ""}` },
   ];
-  for await (const a of answers(messages, { maxTokens: 80, temperature: 0.9 })) {
+  for await (const a of studyAnswers(messages, { maxTokens: 80, temperature: 0.9 })) {
     const t = strip(a.text).split("\n")[0].trim();
     if (t.length > 10) return t.slice(0, 300);
   }
   return null;
+}
+
+// --- Course chat ---
+
+export interface ChatSource {
+  text: string;
+  label: string; // "Lecture 3.pptx, slide 12"
+}
+
+// Fits a 4,096-token context: ~1,500 characters of course summary, up to four
+// passages of at most 1,800 characters, and the last six turns, leaving room
+// for a 500-token answer. Passages are trimmed before turns are dropped.
+export const CHAT_BUDGET_CHARS = 11000;
+
+export function courseChatMessages(input: {
+  course: string;
+  summary: string | null;
+  sources: ChatSource[];
+  turns: { role: "student" | "tutor"; text: string }[];
+}): { role: "system" | "user" | "assistant"; content: string }[] {
+  const sources = input.sources.slice(0, 4).map((s, i) => `[${i + 1}] ${s.label}\n${s.text.slice(0, 1800)}`);
+  const system = () =>
+    `You are a patient tutor for the university course ${input.course}. Answer the student's question in plain, short paragraphs.\n` +
+    (sources.length
+      ? "Use the numbered sources from the student's own course files and notes. After each fact you take from a source, write its number in brackets, like [2]. " +
+        "If the sources do not cover the question, say so in one sentence, then answer from general knowledge of the subject and say that you did.\n"
+      : "No course file matched this question. Answer from general knowledge of the subject and say so.\n") +
+    (input.summary ? `\nCourse summary:\n${input.summary.slice(0, 1500)}\n` : "") +
+    (sources.length ? `\nSources:\n${sources.join("\n\n")}` : "");
+  let turns = input.turns.slice(-6).map((t) => ({ role: t.role === "tutor" ? ("assistant" as const) : ("user" as const), content: t.text.slice(0, 1200) }));
+  const size = () => system().length + turns.reduce((n, t) => n + t.content.length, 0);
+  while (size() > CHAT_BUDGET_CHARS && sources.length > 1) sources.pop();
+  while (size() > CHAT_BUDGET_CHARS && turns.length > 1) turns = turns.slice(1);
+  return [{ role: "system", content: system() }, ...turns];
+}
+
+// Source numbers the answer used, e.g. "[2]" and "[1, 3]", as indexes, in order.
+export function citedIndexes(text: string, count: number): number[] {
+  const out = new Set<number>();
+  for (const m of text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+    for (const n of m[1].split(",").map((x) => Number(x.trim()))) if (n >= 1 && n <= count) out.add(n - 1);
+  }
+  return [...out];
+}
+
+export async function courseChat(input: Parameters<typeof courseChatMessages>[0]): Promise<{ text: string; cited: number[]; source: "phone" | "online" }> {
+  await needModel();
+  for await (const a of studyAnswers(courseChatMessages(input), { maxTokens: 500, temperature: 0.4 })) {
+    const text = strip(a.text);
+    if (text.length > 5) return { text, cited: citedIndexes(text, Math.min(4, input.sources.length)), source: a.source };
+  }
+  throw new Error("The model gave no usable reply. Try again, or try a larger model.");
+}
+
+// --- Quizzes ---
+
+export interface QuizQuestion {
+  question: string;
+  choices: string[] | null; // multiple choice, A first; null for short answer
+  answer: string; // the right letter for MCQ, or the model answer
+  why: string | null;
+  source: number | null; // index into the passages the quiz was made from
+}
+
+// Blocks like:
+//   Q: … / A) … B) … C) … D) … / Answer: B / Why: … / Source: [2]
+// A short-answer question has no lettered choices. Questions whose answer
+// letter has no choice, or with repeated choices, are dropped.
+export function parseQuiz(text: string, sourceCount = 0): QuizQuestion[] {
+  const out: QuizQuestion[] = [];
+  const blocks = strip(text).split(/\n(?=\s*(?:\d+[.)]\s*)?(?:\*\*)?Q(?:uestion)?\s*\d*\s*[:.])/i);
+  for (const raw of blocks) {
+    const b = raw.replace(/\*\*/g, "");
+    const q = b.match(/^\s*(?:\d+[.)]\s*)?Q(?:uestion)?\s*\d*\s*[:.]\s*([\s\S]*?)(?=\n\s*(?:[A-F][).:]\s|Answer\s*:|Why\s*:|Source\s*:)|$)/i);
+    if (!q || q[1].trim().length < 8) continue;
+    const choices = [...b.matchAll(/^\s*([A-F])[).:]\s+(.+)$/gm)].map((m) => m[2].trim());
+    const answer = b.match(/^\s*(?:Correct\s+)?Answer\s*:\s*(.+)$/im)?.[1].trim() ?? "";
+    const why = b.match(/^\s*(?:Why|Explanation)\s*:\s*([\s\S]+?)(?=\n\s*Source\s*:|$)/im)?.[1].trim() || null;
+    const src = Number(b.match(/^\s*Source\s*:\s*\[?(\d+)\]?/im)?.[1]);
+    const source = src >= 1 && src <= sourceCount ? src - 1 : null;
+    if (choices.length >= 2) {
+      const letter = answer.match(/^\(?([A-F])\b/i)?.[1].toUpperCase();
+      const index = letter ? letter.charCodeAt(0) - 65 : -1;
+      if (index < 0 || index >= choices.length) continue;
+      if (new Set(choices.map((c) => c.toLowerCase())).size !== choices.length) continue;
+      out.push({ question: q[1].trim().slice(0, 1000), choices, answer: letter!, why, source });
+    } else if (answer) {
+      out.push({ question: q[1].trim().slice(0, 1000), choices: null, answer: answer.slice(0, 1500), why, source });
+    }
+  }
+  return out;
+}
+
+export async function generateQuiz(input: {
+  course: string;
+  passages: ChatSource[];
+  count: number;
+  kinds: "mcq" | "short" | "mixed";
+}): Promise<QuizQuestion[]> {
+  await needModel();
+  const form =
+    input.kinds === "short"
+      ? "Q: question\nAnswer: model answer\nWhy: one-line reason\nSource: [n]"
+      : "Q: question\nA) choice\nB) choice\nC) choice\nD) choice\nAnswer: the right letter\nWhy: one-line reason\nSource: [n]";
+  const mix = input.kinds === "mixed" ? " Make about two thirds multiple choice with four choices; for the rest leave out the choices and give a model answer." : "";
+  const passages = input.passages.slice(0, 4).map((p, i) => `[${i + 1}] ${p.label}\n${p.text.slice(0, 1800)}`).join("\n\n");
+  const messages = [
+    {
+      role: "system" as const,
+      content:
+        `You write exam practice questions for the university course ${input.course}, only from the numbered passages. ` +
+        `Write ${input.count} questions. Exactly one choice is right; the wrong ones are believable.${mix} Use this exact form for each question, with a blank line between questions:\n${form}`,
+    },
+    { role: "user" as const, content: passages },
+  ];
+  let best: QuizQuestion[] = [];
+  for await (const a of studyAnswers(messages, { maxTokens: 1800, temperature: 0.5 })) {
+    const qs = parseQuiz(a.text, Math.min(4, input.passages.length));
+    if (qs.length > best.length) best = qs;
+    if (best.length * 2 >= input.count) break;
+  }
+  if (!best.length) throw new Error("The model's answer could not be read as quiz questions. Try again, or try a larger model.");
+  return best.slice(0, input.count);
 }

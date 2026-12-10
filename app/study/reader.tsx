@@ -1,0 +1,146 @@
+// Reads a course file page by page (PDF pages, slides) inside the app, as text.
+// Long-press a page to ask about it, or make cards or questions from it.
+// "Listen" reads it aloud; "Open original" hands the kept file to the phone.
+// shortcut: text-only pages; render real PDF pages when students ask for layout.
+
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import * as Sharing from "expo-sharing";
+import { v4 as uuid } from "uuid";
+import { Button, Card, Chip, kit } from "../../components/Kit";
+import { GlassScreen } from "../../components/GlassSurface";
+import { getDocumentChunks, getDocuments, type DocumentRecord } from "../../lib/storage/database";
+import { joinChunks } from "../../lib/documents/chunker";
+import { generateCards, generateQuestions } from "../../lib/study/ai";
+import { getCourse, makeCard, saveCard, savePractice } from "../../lib/study/db";
+import { noteToSpeech } from "../../lib/study/speech";
+import { useReader } from "../../lib/study/use-reader";
+import { nowMs } from "../../lib/study/recurrence";
+import { colors, spacing, typography } from "../../lib/theme";
+
+export default function ReaderScreen() {
+  const { docId, page } = useLocalSearchParams<{ docId: string; page?: string }>();
+  const router = useRouter();
+  const [doc, setDoc] = useState<DocumentRecord | null>(null);
+  const [pages, setPages] = useState<{ page: number | null; text: string }[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offsets = useRef(new Map<number, number>());
+  const jumped = useRef(false);
+
+  useEffect(() => {
+    void (async () => {
+      setDoc((await getDocuments()).find((d) => d.id === docId) ?? null);
+      const chunks = await getDocumentChunks(docId);
+      const byPage = new Map<number | null, string[]>();
+      for (const c of chunks) byPage.set(c.page, [...(byPage.get(c.page) ?? []), c.text]);
+      setPages([...byPage].map(([p, texts]) => ({ page: p, text: joinChunks(texts) })));
+    })().catch(() => {});
+  }, [docId]);
+
+  const speech = useMemo(() => pages.flatMap((p) => noteToSpeech(p.text)), [pages]);
+  const reader = useReader(speech);
+  const slides = doc ? /\.pptx$/i.test(doc.filename) : false;
+  const pageName = (p: number | null) => (p ? `${slides ? "Slide" : "Page"} ${p}` : "Text");
+
+  const onPageLayout = (p: number | null, y: number) => {
+    if (p === null) return;
+    offsets.current.set(p, y);
+    const want = Number(page);
+    if (!jumped.current && want === p) {
+      jumped.current = true;
+      scroll.current?.scrollTo({ y, animated: false });
+    }
+  };
+
+  const make = async (kind: "cards" | "questions", text: string, p: number | null) => {
+    if (!doc?.courseId) return;
+    const course = await getCourse(doc.courseId);
+    setBusy(kind === "cards" ? "Making flashcards…" : "Writing questions…");
+    try {
+      const topic = `${doc.filename}${p ? `, ${pageName(p).toLowerCase()}` : ""}`;
+      if (kind === "cards") {
+        const cards = await generateCards({ course: course?.code ?? "", notes: text, count: 5 });
+        for (const c of cards) await saveCard(makeCard({ courseId: doc.courseId, front: c.front, back: c.back, topic }));
+        Alert.alert("Flashcards", `${cards.length} cards added. Check them in Flashcards.`);
+      } else {
+        const qs = await generateQuestions({ course: course?.code ?? "", topic, notes: text, count: 3 });
+        for (const q of qs) {
+          await savePractice({
+            id: uuid(), courseId: doc.courseId, topic, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null,
+            score: null, outOf: null, createdAt: nowMs(), markedAt: null, quizId: null, kind: "short", choices: null,
+            cite: { documentId: doc.id, filename: doc.filename, page: p },
+          });
+        }
+        Alert.alert("Practice", `${qs.length} questions added to Practice.`);
+      }
+    } catch (e) {
+      Alert.alert(kind === "cards" ? "Flashcards" : "Practice", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const pageMenu = (p: { page: number | null; text: string }) =>
+    Alert.alert(pageName(p.page), "What would you like to do with this page?", [
+      { text: "Ask about it", onPress: () => doc?.courseId && router.push(`/study/chat?courseId=${doc.courseId}&ask=${encodeURIComponent(`Explain ${pageName(p.page).toLowerCase()} of ${doc.filename}: ${p.text.slice(0, 300)}`)}`) },
+      { text: "Make flashcards", onPress: () => void make("cards", p.text, p.page) },
+      { text: "Make questions", onPress: () => void make("questions", p.text, p.page) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+
+  const openOriginal = async () => {
+    if (!doc?.fileUri) return;
+    if (!(await Sharing.isAvailableAsync())) return Alert.alert("Open original", "This phone can't hand files to other apps.");
+    await Sharing.shareAsync(doc.fileUri, { dialogTitle: doc.filename }).catch((e) => Alert.alert("Open original", String(e)));
+  };
+
+  return (
+    <GlassScreen>
+      <Stack.Screen options={{ title: doc?.filename ?? "Reader" }} />
+      <View style={styles.player}>
+        <TouchableOpacity onPress={reader.back} accessibilityRole="button" accessibilityLabel="Back one sentence" style={styles.icon}>
+          <Ionicons name="play-skip-back" size={22} color={colors.accent} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={reader.playing ? reader.pause : reader.play} accessibilityRole="button" accessibilityLabel={reader.playing ? "Pause reading" : "Listen to this file"} style={[styles.icon, styles.play]}>
+          <Ionicons name={reader.playing ? "pause" : "play"} size={24} color={colors.onAccent} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={reader.forward} accessibilityRole="button" accessibilityLabel="Forward one sentence" style={styles.icon}>
+          <Ionicons name="play-skip-forward" size={22} color={colors.accent} />
+        </TouchableOpacity>
+        <Chip label={`${reader.rate}×`} onPress={() => reader.setRate(reader.rate >= 1.5 ? 0.75 : reader.rate + 0.25)} />
+        {doc?.fileUri && <Button label="Open original" kind="quiet" icon="open-outline" onPress={() => void openOriginal()} />}
+      </View>
+      {busy && <Text style={[kit.muted, { paddingHorizontal: spacing.xl }]}>{busy}</Text>}
+      <ScrollView ref={scroll} contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]}>
+        {!pages.length && <ActivityIndicator color={colors.accent} />}
+        <Text style={kit.muted}>Long-press a page to ask about it or make cards and questions from it.</Text>
+        {pages.map((p) => (
+          <TouchableOpacity
+            key={String(p.page)}
+            onLongPress={() => pageMenu(p)}
+            onLayout={(e) => onPageLayout(p.page, e.nativeEvent.layout.y)}
+            accessibilityRole="button"
+            accessibilityHint="Long-press for ask, flashcards and questions"
+            activeOpacity={0.9}
+          >
+            <Card style={{ gap: spacing.xs }}>
+              <Text style={styles.pageName}>{pageName(p.page)}</Text>
+              <Text style={styles.text}>{p.text}</Text>
+            </Card>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </GlassScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  player: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xl, paddingTop: spacing.sm, flexWrap: "wrap" },
+  icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  play: { backgroundColor: colors.accent, width: 52, height: 52, borderRadius: 26 },
+  pageName: { ...typography.footnote, color: colors.accent, fontWeight: "700" },
+  text: { ...typography.body, color: colors.textPrimary },
+});

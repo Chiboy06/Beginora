@@ -15,6 +15,7 @@ import { GlassScreen } from "../../components/GlassSurface";
 import { VoiceButton } from "../../components/VoiceButton";
 import { MathNote } from "../../components/MathNote";
 import { deleteNote, getCourse, getNote, makeCard, saveCard, saveNote, savePractice } from "../../lib/study/db";
+import { indexNote, unindexNote } from "../../lib/study/materials";
 import { generateCards, generateQuestions, readDiagram } from "../../lib/study/ai";
 import { noteToSpeech } from "../../lib/study/speech";
 import { useReader } from "../../lib/study/use-reader";
@@ -58,6 +59,15 @@ export default function NoteScreen() {
     })().catch(() => {});
   }, [params.id, params.courseId, params.kind]);
 
+  // Index the note for course search once, when the student leaves it.
+  const lastSaved = useRef<StudyNote | null>(null);
+  useEffect(
+    () => () => {
+      if (lastSaved.current) void indexNote(lastSaved.current);
+    },
+    [],
+  );
+
   const speech = useMemo(() => noteToSpeech(`${note?.title ?? ""}.\n${editing ? "" : note?.body ?? ""}`), [note, editing]);
   const reader = useReader(speech);
 
@@ -67,6 +77,7 @@ export default function NoteScreen() {
   const save = async (n = current()) => {
     setNote(n);
     await saveNote(n);
+    lastSaved.current = n;
     return n;
   };
   const context = () => {
@@ -122,7 +133,7 @@ export default function NoteScreen() {
     try {
       const qs = await generateQuestions({ course: course?.code ?? "", topic: note.topic, notes: context() });
       for (const q of qs) {
-        await savePractice({ id: uuid(), courseId: note.courseId, topic: note.topic, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null, score: null, outOf: null, createdAt: nowMs(), markedAt: null });
+        await savePractice({ id: uuid(), courseId: note.courseId, topic: note.topic, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null, score: null, outOf: null, createdAt: nowMs(), markedAt: null, quizId: null, kind: "short", choices: null, cite: null });
       }
       router.push(`/study/practice?courseId=${note.courseId}`);
     } catch (e) {
@@ -154,7 +165,10 @@ export default function NoteScreen() {
         style: "destructive",
         onPress: () => {
           for (const img of note.images) void FileSystem.deleteAsync(img.uri, { idempotent: true });
-          void deleteNote(note.id).then(() => router.back());
+          lastSaved.current = null;
+          void deleteNote(note.id)
+            .then(() => unindexNote(note.id, note.courseId))
+            .then(() => router.back());
         },
       },
     ]);

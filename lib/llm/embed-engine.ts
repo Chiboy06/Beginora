@@ -80,6 +80,26 @@ export async function unloadEmbeddingModel(): Promise<void> {
   }
 }
 
+// File name of the embedding model in use, without loading it. Stored with each
+// indexed document so vectors from different models are never compared.
+export async function embedModelName(): Promise<string> {
+  const path = await resolveEmbedModelPath();
+  return path.split("/").pop() ?? path;
+}
+
+const isNomic = (name: string) => /nomic/i.test(name);
+
+// Only nomic-embed was trained with task prefixes; others (MiniLM, BGE…) get raw text.
+export function embedPrefixes(name: string): { doc: string; query: string } {
+  return isNomic(name) ? { doc: EMBED_DOC_PREFIX, query: EMBED_QUERY_PREFIX } : { doc: "", query: "" };
+}
+
+// Relevance floor for L2-normalised cosine. 0.28 was tuned for nomic; MiniLM-class
+// models score lower overall. shortcut: two fixed floors, tune per model on device.
+export function minScoreFor(name: string): number {
+  return isNomic(name) ? 0.28 : 0.2;
+}
+
 // Embed a batch of already-prefixed texts, returning L2-normalized vectors so
 // cosine similarity reduces to a dot product. Callers prepend EMBED_DOC_PREFIX /
 // EMBED_QUERY_PREFIX as appropriate.

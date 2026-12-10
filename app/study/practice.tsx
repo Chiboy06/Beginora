@@ -44,7 +44,7 @@ export default function PracticeScreen() {
     const outOf = Number(form.outOf) || null;
     await savePractice({
       id: uuid(), courseId, topic: null, question: form.question.trim(), solution: form.solution.trim() || null, answer: null,
-      source: form.past ? "past" : "typed", mark: null, sure: null, score: null, outOf, createdAt: nowMs(), markedAt: null,
+      source: form.past ? "past" : "typed", mark: null, sure: null, score: null, outOf, createdAt: nowMs(), markedAt: null, quizId: null, kind: "short", choices: null, cite: null,
     });
     setForm({ question: "", solution: "", outOf: "", past: form.past });
     load();
@@ -58,7 +58,7 @@ export default function PracticeScreen() {
       if (!text.trim()) return Alert.alert("No notes", "Write a note for this course first.");
       const qs = await generateQuestions({ course: course?.code ?? "", topic: null, notes: text });
       for (const q of qs) {
-        await savePractice({ id: uuid(), courseId, topic: null, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null, score: null, outOf: null, createdAt: nowMs(), markedAt: null });
+        await savePractice({ id: uuid(), courseId, topic: null, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null, score: null, outOf: null, createdAt: nowMs(), markedAt: null, quizId: null, kind: "short", choices: null, cite: null });
       }
       load();
     } catch (e) {

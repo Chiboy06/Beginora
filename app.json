@@ -2,14 +2,14 @@
   "expo": {
     "name": "Beginora",
     "slug": "beginora",
-    "version": "0.2.19",
+    "version": "0.2.20",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "beginora",
     "android": {
       "package": "app.beginora.android",
-      "versionCode": 21,
+      "versionCode": 22,
       "adaptiveIcon": {
         "backgroundColor": "#F7F4EF",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -40,6 +40,7 @@
     },
     "plugins": [
       "expo-sqlite",
+      "expo-sharing",
       "expo-router",
       "expo-notifications",
       "expo-updates",

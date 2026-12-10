@@ -5,6 +5,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.2.20] — Study: course files, chat, quizzes, calendar and backup
+
+### Added
+- **Course files.** Each course has a **Files** tab. Add lecture slides and handouts as PDF, Word (.docx), PowerPoint (.pptx, with speaker notes), text or Markdown. Files are indexed on the phone with the document-search model, and the original is kept so it can be opened again.
+- **Reader.** Open a course file page by page or slide by slide, listen to it, or open the original. Long-press a page to ask about it, make flashcards or make questions from it.
+- **Course summary.** "Summarise this course" builds an overview, a topic list and "Likely in the exam" from the files, notes and past questions, one section at a time so a small phone model can do it. It can be stopped and carries on where it stopped. It shows when files or notes changed since. The topics can be added to the course in one tap.
+- **Chat with a course.** Ask anything about a course; answers come from its files and notes, with tappable sources that open the reader at the page. Voice in, and spoken replies if wanted. Notes are searchable as soon as they are saved.
+- **Quizzes and timed tests.** Pick multiple choice, short answer or mixed, how many questions, and which files or topics. Check the questions and delete wrong ones before starting. A quiz shows the answer after each question; a test is timed, hands itself in at 0:00 and is marked at the end. Short answers get a suggested mark you can change. Misses go to the error log, and "Make flashcards from what I missed" turns them into cards. Scores are kept on the **Quizzes** tab.
+- **Phone and Google calendar.** In Study settings, link a calendar. Classes go in as weekly repeating events to the end of the semester, and exams as single events. Pick your Google calendar and the phone's own sync sends them to Google when online: no sign-in, works offline. Events you delete in your calendar are not added back. Stopping the link removes only Beginora's events.
+- **Busy time from your calendar.** Your own calendar events show grey in the week grid, and the exam plan does not put study blocks on top of them.
+- **Import from calendar.** Turn an event already in your calendar into a weekly class, an exam date or a study block.
+- **Backup and restore.** Save one backup file with all Beginora data, note pictures and course files, and restore it on this or a new phone. Downloaded models are not included.
+
+### Changed
+- **The course screen is a hub** with Overview, Files and Quizzes tabs and a "Chat with" button. Deleting a course also deletes its files, chats and quizzes.
+
+### Fixed
+- **Study AI now works with small phone models** such as LFM2.5 1.2B and Qwen3 0.6B.
+  - Study questions, flashcards and the walk-through used to skip any phone model under 1.5B without saying so.
+  - Their answers are now checked for the right shape. A failed answer is retried once, cooler.
+  - The weekly planner still skips small models, because they planned worse than the word splitter.
+- **Clear message when no AI is ready.** Study AI buttons say at once how to get a model, instead of failing after a wait.
+- **Embedding models are used for documents.** A model added from Hugging Face or a file, such as all-MiniLM-L6-v2, used to be saved as a chat model.
+  - It is now recognised by its GGUF architecture, or by its name when the architecture can't be read.
+  - Models already installed are corrected on update.
+  - Each model on the Models screen shows what it is used for, with a button to switch.
+- **Document search with non-Nomic models.**
+  - The Nomic task prefixes are used only with Nomic.
+  - MiniLM-class models get a lower relevance floor.
+  - Vectors from different embedding models are never compared.
+  - Documents indexed with another model show a **Re-index** button. Re-indexing doesn't need the original file.
+
+### Changed
+- **The walk-through waits for "Start walk-through"** instead of talking as soon as it opens.
+
+---
+
 ## [0.2.19] — Study mode
 
 ### Added

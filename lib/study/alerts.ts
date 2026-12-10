@@ -74,6 +74,9 @@ export function refreshStudyAlerts(): Promise<number> {
       return ids.length;
     } finally {
       running = null;
+      // The phone calendar follows the same timetable changes. Loaded lazily so
+      // the pure alert planning stays free of expo-calendar.
+      void import("./calendar-sync").then((m) => m.syncCalendar()).catch(() => {});
     }
   })();
   return running;

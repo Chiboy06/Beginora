@@ -27,6 +27,9 @@ export function generatePlan(input: {
   to: string;
   courses: PlanCourse[]; // weakest first
   dayTypeFor: (date: string) => DayType | null;
+  // Times already taken in the phone calendar; study blocks that overlap them
+  // are left out. shortcut: dropped, not moved; move them if students ask.
+  busy?: { date: string; start: string; end: string }[];
 }): PlanItem[] {
   const { from, to, courses } = input;
   const total = daysApart(from, to) + 1;
@@ -54,6 +57,7 @@ export function generatePlan(input: {
     for (const b of type.blocks) {
       const base = { date, start: b.start, end: b.end };
       if (b.kind === "free") continue;
+      if (input.busy?.some((x) => x.date === date && x.start < b.end && b.start < x.end)) continue;
       if (b.kind === "errors" || b.kind === "weekly") {
         items.push({ ...base, category: b.kind, courseId: null, title: b.label ?? CATEGORY_LABELS[b.kind] });
         continue;

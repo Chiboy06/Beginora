@@ -127,6 +127,12 @@ describe("plan generator", () => {
     expect(plan.find((p) => p.date === "2026-12-01" && p.category === "mock")?.courseId).toBe("s");
   });
 
+  it("leaves out study blocks that clash with phone calendar events", () => {
+    const busy = [{ date: "2026-12-01", start: "10:30", end: "12:30" }];
+    const plan = generatePlan({ from: "2026-12-01", to: "2026-12-01", courses, dayTypeFor: () => type, busy });
+    expect(plan.map((p) => p.start)).toEqual(["15:00", "20:00"]);
+  });
+
   it("adds weakest-course slots near the end", () => {
     const plan = generatePlan({ from: "2026-12-01", to: "2026-12-10", courses, dayTypeFor: () => type });
     expect(plan.some((p) => /weakest course/.test(p.title) && p.courseId === "w")).toBe(true);

@@ -4,15 +4,19 @@
 // No sqlite-vec — Expo's SQLite can't load extensions; at personal-document
 // scale (a few thousand chunks) a plain in-memory scan is more than fast enough.
 
-import { embed, EMBED_QUERY_PREFIX, EmbeddingModelMissingError } from "../llm/embed-engine";
+import { embed, embedModelName, embedPrefixes, minScoreFor, EmbeddingModelMissingError } from "../llm/embed-engine";
 import { getAllChunks, getDocuments, type StoredChunk } from "../storage/database";
 import type { ToolCallResult, Language } from "./types";
 import { topKByCosine } from "../documents/similarity";
 
 const TOP_K = 5;
-// Relevance floor for L2-normalized nomic cosine. On-topic chunks score well
-// above this; unrelated queries fall below it. May need on-device tuning.
-const MIN_SCORE = 0.28;
+
+// Vectors are only comparable when the same model made them: `dot()` reads
+// min(a, b) entries, so mixed models give silent nonsense. Legacy chunks (no
+// recorded model) are kept only when their length matches the query vector.
+export function usableChunks(chunks: StoredChunk[], model: string, dims: number): StoredChunk[] {
+  return chunks.filter((c) => (c.embedModel ? c.embedModel === model : c.embedding.length === dims));
+}
 
 export async function queryDocuments(
   query: string,
@@ -43,8 +47,10 @@ export async function queryDocuments(
   }
 
   let queryVec: Float32Array;
+  let model: string;
   try {
-    const [vec] = await embed([EMBED_QUERY_PREFIX + query]);
+    model = await embedModelName();
+    const [vec] = await embed([embedPrefixes(model).query + query]);
     queryVec = vec;
   } catch (err) {
     if (err instanceof EmbeddingModelMissingError) {
@@ -67,12 +73,22 @@ export async function queryDocuments(
     };
   }
 
-  const top = topKByCosine(queryVec, chunks, TOP_K);
+  const usable = usableChunks(chunks, model, queryVec.length);
+  if (usable.length === 0) {
+    return {
+      success: false,
+      message:
+        lang === "it"
+          ? "I tuoi documenti sono stati indicizzati con un altro modello. Aprili e tocca Reindicizza."
+          : "Your documents were indexed with a different search model. Open Documents and tap Re-index.",
+    };
+  }
+  const top = topKByCosine(queryVec, usable, TOP_K);
 
   // Relevance floor: if even the best match is weak, don't feed unrelated
   // passages to the model (which is told to answer "using ONLY this data" and
   // would otherwise confabulate) — say we found nothing instead.
-  if (top.length === 0 || top[0].score < MIN_SCORE) {
+  if (top.length === 0 || top[0].score < minScoreFor(model)) {
     return {
       success: false,
       message:
@@ -90,7 +106,7 @@ export async function queryDocuments(
   const data = top
     .map((r) => {
       const src = nameById.get(r.chunk.documentId) ?? "?";
-      return `[${src} #${r.chunk.ordinal + 1}]\n${r.chunk.text}`;
+      return `[${src} ${r.chunk.page ? `p.${r.chunk.page}` : `#${r.chunk.ordinal + 1}`}]\n${r.chunk.text}`;
     })
     .join("\n\n");
 

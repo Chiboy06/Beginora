@@ -88,3 +88,24 @@ export function chunkText(input: string, opts: ChunkOptions = {}): TextChunk[] {
     text: chunkTextValue,
   }));
 }
+
+// Rebuilds readable text from consecutive overlapping chunks: where a chunk
+// starts with the end of the text so far, that repeated part is dropped.
+export function joinChunks(texts: string[], maxOverlap = DEFAULT_OVERLAP_CHARS * 2): string {
+  let out = "";
+  for (const t of texts) {
+    if (!out) {
+      out = t;
+      continue;
+    }
+    let cut = 0;
+    for (let n = Math.min(maxOverlap, out.length, t.length); n >= 20; n--) {
+      if (out.endsWith(t.slice(0, n))) {
+        cut = n;
+        break;
+      }
+    }
+    out = cut ? out + t.slice(cut) : `${out}\n\n${t}`;
+  }
+  return out;
+}

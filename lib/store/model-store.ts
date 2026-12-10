@@ -16,6 +16,8 @@ import {
   finalizeModel,
   setActiveModel,
   removeModel,
+  guessRole,
+  setModelRole,
 } from "../models/model-registry";
 import {
   downloadModel,
@@ -27,6 +29,7 @@ import {
 import { listGgufFiles, resolveUrl, type HfFile } from "../models/hf-client";
 import { getDeviceCaps, type DeviceCaps } from "../models/device-caps";
 import { loadModel, unloadModel, validateGguf, getModelInfo } from "../llm/llm-engine";
+import { unloadEmbeddingModel } from "../llm/embed-engine";
 import { warmSessionCache } from "../orchestrator/session-warmer";
 import { getPerfSettings, perfToLlmOptions } from "../llm/perf-config";
 import { useChatStore } from "./chat-store";
@@ -93,6 +96,8 @@ interface ModelState {
   ) => Promise<void>;
   importLocalModel: (uri: string, name: string) => Promise<void>;
   activate: (id: string) => Promise<void>;
+  // Switch a model between chat (primary) and documents (embedding).
+  setRole: (id: string, role: InstalledModel["role"]) => Promise<void>;
   reloadActive: () => Promise<void>;
   remove: (id: string) => Promise<void>;
   cancel: (id: string) => Promise<void>;
@@ -169,7 +174,7 @@ export const useModelStore = create<ModelState>((set, get) => ({
       quant: null,
       minRamMb: null,
       contextSize: 4096,
-      role: "primary",
+      role: guessRole(file.path),
     });
   },
 
@@ -202,13 +207,13 @@ export const useModelStore = create<ModelState>((set, get) => ({
         hfFile: fileName,
         sizeBytes: info.exists ? (info.size ?? 0) : 0,
         contextSize: 4096,
-        role: "primary",
+        role: guessRole(fileName, valid.info?.["general.architecture"]),
         state: "ready",
       });
 
       await get().refresh();
       const active = await getActiveModel();
-      if (!active) await get().activate(model.id);
+      if (!active && model.role === "primary") await get().activate(model.id);
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -270,6 +275,19 @@ export const useModelStore = create<ModelState>((set, get) => ({
     if (!getModelInfo().loaded) {
       throw new Error(get().error ?? "Model reload failed");
     }
+  },
+
+  setRole: async (id, role) => {
+    const model = await getModelById(id);
+    if (!model || model.role === role) return;
+    if (model.isActive) {
+      await unloadModel().catch(() => {});
+      useChatStore.getState().updateModelStatus();
+    }
+    // The embedding context may hold this file, or need to pick up this one.
+    await unloadEmbeddingModel().catch(() => {});
+    await setModelRole(id, role);
+    await get().refresh();
   },
 
   remove: async (id: string) => {
@@ -501,6 +519,9 @@ async function continueDownload(
     filePath: outcome.filePath,
     sizeBytes: outcome.sizeBytes,
   });
+  // The file's own metadata beats the name-based guess made before download.
+  const role = guessRole(outcome.filePath!, valid.info?.["general.architecture"]);
+  if (role !== job.role) await setModelRole(id, role);
   set((s) => {
     const progress = { ...s.progress };
     delete progress[id];
@@ -510,7 +531,7 @@ async function continueDownload(
 
   // Auto-activate the first model the user installs. Guarded so concurrent
   // downloads don't both pass the no-active-model check and double-load (H1).
-  if (job.role === "primary" && !autoActivateInFlight) {
+  if (role === "primary" && !autoActivateInFlight) {
     autoActivateInFlight = true;
     try {
       const active = await getActiveModel();

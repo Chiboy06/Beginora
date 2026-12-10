@@ -8,6 +8,8 @@ function chunk(id: string, vec: number[]): StoredChunk {
     ordinal: 0,
     text: id,
     embedding: Float32Array.from(vec),
+    embedModel: null,
+    page: null,
   };
 }
 
