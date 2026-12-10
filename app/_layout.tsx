@@ -274,6 +274,10 @@ export default function RootLayout() {
           <Stack.Screen name="study/practice" options={{ title: "Practice" }} />
           <Stack.Screen name="study/review" options={{ title: "Error log" }} />
           <Stack.Screen name="study/settings" options={{ title: "Study settings" }} />
+          <Stack.Screen name="study/chat" options={{ title: "Course chat" }} />
+          <Stack.Screen name="study/reader" options={{ title: "Reader" }} />
+          <Stack.Screen name="study/quiz" options={{ title: "Quiz" }} />
+          <Stack.Screen name="study/calendar-import" options={{ title: "Import from calendar" }} />
 
           {/* Utility screens */}
           <Stack.Screen name="connectors" options={{ title: "Permissions" }} />

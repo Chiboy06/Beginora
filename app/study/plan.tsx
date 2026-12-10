@@ -10,8 +10,9 @@ import { GlassScreen } from "../../components/GlassSurface";
 import { getCourses, getDayAssignments, getDayTypes, getErrors, getPractice, makeEvent, saveEvents } from "../../lib/study/db";
 import { generatePlan, type PlanItem } from "../../lib/study/plan";
 import { accuracyOf, rankWeakness } from "../../lib/study/score";
-import { addDaysKey, toDateKey, weekdayOf, nowMs } from "../../lib/study/recurrence";
+import { addDaysKey, pad, toDateKey, weekdayOf, nowMs } from "../../lib/study/recurrence";
 import { askForStudyAlerts, refreshStudyAlerts } from "../../lib/study/alerts";
+import { phoneEvents } from "../../lib/study/calendar-sync";
 import { prefs } from "../../lib/store/prefs";
 import { DEFAULT_ALERTS, type Course, type DayType } from "../../lib/study/types";
 import { colors, radii, spacing, typography } from "../../lib/theme";
@@ -54,11 +55,18 @@ export default function PlanScreen() {
   const byType = useMemo(() => new Map(types.map((t) => [t.id, t])), [types]);
   const code = (id: string | null) => courses.find((c) => c.id === id);
 
-  const make = () => {
+  const make = async () => {
     if (!DATE.test(from) || !DATE.test(to) || to < from) return Alert.alert("Dates", "Use the form 2026-12-01, with the end after the start.");
     if (!courses.length) return Alert.alert("No courses", "Add your courses first.");
+    // Phone and Google calendar events, if calendar access was given: study
+    // blocks are not planned on top of them.
+    const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const busy = (await phoneEvents(new Date(`${from}T00:00:00`), new Date(`${to}T23:59:59`)).catch(() => []))
+      .filter((e) => !e.allDay)
+      .map((e) => ({ date: toDateKey(new Date(e.startMs)), start: hm(new Date(e.startMs)), end: toDateKey(new Date(e.endMs)) === toDateKey(new Date(e.startMs)) ? hm(new Date(e.endMs)) : "23:59" }));
     setItems(
       generatePlan({
+        busy,
         from,
         to,
         courses: courses.map((c) => ({ id: c.id, code: c.code, topics: c.topics, examDate: c.examAt ? toDateKey(new Date(c.examAt)) : null })),
@@ -108,7 +116,7 @@ export default function PlanScreen() {
             Uses your day types for each date, each course's topics and exam date, and gives your weakest course ({courses[0]?.code ?? "none yet"}) extra slots near the end.
           </Text>
           <View style={styles.row}>
-            <Button label="Make plan" onPress={make} style={styles.flex} />
+            <Button label="Make plan" onPress={() => void make()} style={styles.flex} />
             <Button label="Day types" kind="secondary" onPress={() => router.push("/study/day-types")} />
           </View>
         </Card>

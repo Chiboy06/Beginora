@@ -1,7 +1,7 @@
 // Pure text-extraction helpers (no expo/jszip/pdfjs imports), so they're
 // unit-testable in isolation. The I/O parsers in parsers.ts build on these.
 
-export type DocKind = "txt" | "md" | "docx" | "pdf";
+export type DocKind = "txt" | "md" | "docx" | "pdf" | "pptx";
 
 export class UnsupportedDocumentError extends Error {
   constructor(ext: string) {
@@ -30,10 +30,12 @@ export function classifyDocument(
   if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "md";
   if (lower.endsWith(".docx")) return "docx";
   if (lower.endsWith(".pdf")) return "pdf";
+  if (lower.endsWith(".pptx")) return "pptx";
   // Fall back to mime when the extension is absent/ambiguous.
   if (mime) {
     if (mime === "application/pdf") return "pdf";
     if (mime.includes("wordprocessingml")) return "docx";
+    if (mime.includes("presentationml")) return "pptx";
     if (mime === "text/markdown") return "md";
     if (mime.startsWith("text/")) return "txt";
   }
@@ -75,6 +77,25 @@ export function decodeXmlEntities(s: string): string {
     .replace(/&apos;/g, "'")
     .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
     .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCharCode(parseInt(n, 16)));
+}
+
+// Text of one PowerPoint slide (or its speaker notes): each <a:p> paragraph on
+// its own line, the text runs <a:t> joined, entities decoded.
+export function slideXmlToText(xml: string): string {
+  const paras = xml.split(/<\/a:p>/).map((p) =>
+    decodeXmlEntities([...p.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map((m) => m[1]).join("")).trim(),
+  );
+  return paras.filter(Boolean).join("\n");
+}
+
+// Slide numbers of "ppt/slides/slide12.xml"-style paths, in slide order.
+export function slideOrder(paths: string[], folder: "slides" | "notesSlides"): { n: number; path: string }[] {
+  const re = folder === "slides" ? /^ppt\/slides\/slide(\d+)\.xml$/ : /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/;
+  return paths
+    .map((path) => ({ path, m: path.match(re) }))
+    .filter((x) => x.m)
+    .map((x) => ({ n: Number(x.m![1]), path: x.path }))
+    .sort((a, b) => a.n - b.n);
 }
 
 // Convert a WordprocessingML body to plain text: paragraph/line/tab tags become

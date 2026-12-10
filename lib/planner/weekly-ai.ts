@@ -34,11 +34,16 @@ export async function reviewWeek(input: {
   return { flags: [], tasks: fromWords, goalUpdate: null, source: "rules" };
 }
 
-// Local first: answers from the phone model (1.5B or more; smaller ones gave
-// worse plans than the word splitter in testing), then from the user's online
-// model. A failed or unusable answer moves on to the next one.
-export async function* answers(messages: CompletionMessage[], options = OPTIONS): AsyncGenerator<{ text: string; source: "phone" | "online" }> {
-  if (isLoaded() && !isTinyModel(getModelInfo().path ?? "")) {
+// Local first: answers from the phone model, then from the user's online model.
+// A failed or unusable answer moves on to the next one. Planning skips models
+// under 1.5B (they gave worse plans than the word splitter in testing); callers
+// whose answers are format-checked, like Study, pass allowTiny.
+export async function* answers(
+  messages: CompletionMessage[],
+  options = OPTIONS,
+  { allowTiny = false }: { allowTiny?: boolean } = {},
+): AsyncGenerator<{ text: string; source: "phone" | "online" }> {
+  if (isLoaded() && (allowTiny || !isTinyModel(getModelInfo().path ?? ""))) {
     try {
       yield { text: (await generate(messages, { ...options, enableThinking: false })).text, source: "phone" };
     } catch {

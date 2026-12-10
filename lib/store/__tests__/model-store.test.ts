@@ -77,6 +77,14 @@ jest.mock("../../models/model-registry", () => {
       const index = rows.findIndex((row) => row.id === id);
       if (index >= 0) rows.splice(index, 1);
     }),
+    guessRole: jest.requireActual("../../models/model-registry").guessRole,
+    setModelRole: jest.fn(async (id: string, role: InstalledModel["role"]) => {
+      const row = byId(id);
+      if (row) {
+        row.role = role;
+        if (role !== "primary") row.isActive = false;
+      }
+    }),
   };
 });
 
@@ -112,6 +120,7 @@ jest.mock("../../llm/perf-config", () => ({
   getPerfSettings: jest.fn(async () => ({})),
   perfToLlmOptions: jest.fn(() => ({})),
 }));
+jest.mock("../../llm/embed-engine", () => ({ unloadEmbeddingModel: jest.fn(async () => {}) }));
 jest.mock("../chat-store", () => ({
   useChatStore: { getState: () => ({ updateModelStatus: jest.fn() }) },
 }));

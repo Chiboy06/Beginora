@@ -103,6 +103,39 @@ export interface PracticeItem {
   outOf: number | null;
   createdAt: number;
   markedAt: number | null;
+  quizId: string | null; // set for questions made for a quiz or test
+  kind: "short" | "mcq";
+  choices: string[] | null; // multiple-choice options, A first
+  cite: Cite | null; // where in the course files the question came from
+}
+
+// A place in a course file (page or slide) that an answer or question used.
+export interface Cite {
+  documentId: string;
+  filename: string;
+  page: number | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  courseId: string;
+  role: "student" | "tutor";
+  text: string;
+  cites: Cite[];
+  createdAt: number;
+}
+
+export interface Quiz {
+  id: string;
+  courseId: string;
+  title: string;
+  mode: "quiz" | "test"; // test: timed, no feedback until the end
+  timeLimitS: number | null;
+  score: number | null;
+  outOf: number | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  createdAt: number;
 }
 
 export interface StudyError {

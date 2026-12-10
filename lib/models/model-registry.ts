@@ -211,3 +211,25 @@ export async function ensureLegacyMigration(): Promise<void> {
   });
   await setActiveModel(model.id);
 }
+
+// Embedding GGUFs (MiniLM, Nomic, BGE, E5, GTE, Arctic) must never be loaded as
+// the chat model. GGUF metadata decides when known; the file name is the fallback.
+const EMBED_NAME = /embed|minilm|bge-|e5-|gte-/i;
+const EMBED_ARCH = /^(bert|nomic-bert|jina-bert|xlm-roberta|modern-bert)/i;
+export function guessRole(fileName: string, architecture?: unknown): ModelRole {
+  if (typeof architecture === "string" && architecture) {
+    return EMBED_ARCH.test(architecture) ? "embedding" : "primary";
+  }
+  return EMBED_NAME.test(fileName) ? "embedding" : "primary";
+}
+
+// A model moved to embedding can no longer be the active chat model.
+export async function setModelRole(id: string, role: ModelRole): Promise<void> {
+  const d = await getDatabase();
+  await d.runAsync(
+    "UPDATE models SET role = ?, is_active = CASE WHEN ? = 'primary' THEN is_active ELSE 0 END WHERE id = ?",
+    role,
+    role,
+    id,
+  );
+}

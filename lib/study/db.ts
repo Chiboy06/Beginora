@@ -3,7 +3,7 @@
 import { v4 as uuid } from "uuid";
 import { getDatabase } from "../storage/database";
 import { deviceTimeZone, toDateKey } from "./recurrence";
-import { COURSE_COLOURS, DEFAULT_DAY_TYPES, DEFAULT_WEEK, type Course, type DayType, type Flashcard, type PracticeItem, type Semester, type StudyError, type StudyEvent, type StudyLog, type StudyNote } from "./types";
+import { COURSE_COLOURS, DEFAULT_DAY_TYPES, DEFAULT_WEEK, type ChatMessage, type Course, type DayType, type Flashcard, type PracticeItem, type Quiz, type Semester, type StudyError, type StudyEvent, type StudyLog, type StudyNote } from "./types";
 
 const json = <T>(s: string | null, fallback: T): T => {
   try {
@@ -265,6 +265,7 @@ function toPractice(r: any): PracticeItem {
   return {
     id: r.id, courseId: r.course_id, topic: r.topic, question: r.question, solution: r.solution, answer: r.answer,
     source: r.source, mark: r.mark, sure: r.sure, score: r.score, outOf: r.out_of, createdAt: r.created_at, markedAt: r.marked_at,
+    quizId: r.quiz_id ?? null, kind: r.kind === "mcq" ? "mcq" : "short", choices: json(r.choices, null), cite: json(r.cite, null),
   };
 }
 
@@ -279,9 +280,10 @@ export async function getPractice(courseId?: string): Promise<PracticeItem[]> {
 export async function savePractice(p: PracticeItem): Promise<void> {
   const d = await getDatabase();
   await d.runAsync(
-    `INSERT OR REPLACE INTO practice_items (id, course_id, topic, question, solution, answer, source, mark, sure, score, out_of, created_at, marked_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO practice_items (id, course_id, topic, question, solution, answer, source, mark, sure, score, out_of, created_at, marked_at, quiz_id, kind, choices, cite)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     p.id, p.courseId, p.topic, p.question, p.solution, p.answer, p.source, p.mark, p.sure, p.score, p.outOf, p.createdAt, p.markedAt,
+    p.quizId, p.kind, p.choices ? JSON.stringify(p.choices) : null, p.cite ? JSON.stringify(p.cite) : null,
   );
 }
 
@@ -388,4 +390,78 @@ export function makeCard(fields: Pick<Flashcard, "courseId" | "front" | "back"> 
 export async function deleteCard(id: string): Promise<void> {
   const d = await getDatabase();
   await d.runAsync("DELETE FROM flashcards WHERE id = ?", id);
+}
+
+// --- Course chat ---
+
+export async function getChat(courseId: string): Promise<ChatMessage[]> {
+  const d = await getDatabase();
+  const rows = await d.getAllAsync<any>("SELECT * FROM study_chats WHERE course_id = ? ORDER BY created_at", courseId);
+  return rows.map((r) => ({ id: r.id, courseId: r.course_id, role: r.role, text: r.text, cites: json(r.cites, []), createdAt: r.created_at }));
+}
+
+export async function addChat(m: Omit<ChatMessage, "id" | "createdAt">): Promise<ChatMessage> {
+  const d = await getDatabase();
+  const full: ChatMessage = { ...m, id: uuid(), createdAt: Date.now() };
+  await d.runAsync(
+    "INSERT INTO study_chats (id, course_id, role, text, cites, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    full.id, full.courseId, full.role, full.text, JSON.stringify(full.cites), full.createdAt,
+  );
+  return full;
+}
+
+export async function clearChat(courseId: string): Promise<void> {
+  const d = await getDatabase();
+  await d.runAsync("DELETE FROM study_chats WHERE course_id = ?", courseId);
+}
+
+// --- Quizzes and tests ---
+
+function toQuiz(r: any): Quiz {
+  return {
+    id: r.id, courseId: r.course_id, title: r.title, mode: r.mode, timeLimitS: r.time_limit_s, score: r.score, outOf: r.out_of,
+    startedAt: r.started_at, finishedAt: r.finished_at, createdAt: r.created_at,
+  };
+}
+
+export async function getQuizzes(courseId: string): Promise<Quiz[]> {
+  const d = await getDatabase();
+  return (await d.getAllAsync<any>("SELECT * FROM quizzes WHERE course_id = ? ORDER BY created_at DESC", courseId)).map(toQuiz);
+}
+
+export async function getQuiz(id: string): Promise<Quiz | null> {
+  const d = await getDatabase();
+  const r = await d.getFirstAsync<any>("SELECT * FROM quizzes WHERE id = ?", id);
+  return r ? toQuiz(r) : null;
+}
+
+export async function getQuizItems(quizId: string): Promise<PracticeItem[]> {
+  const d = await getDatabase();
+  return (await d.getAllAsync<any>("SELECT * FROM practice_items WHERE quiz_id = ? ORDER BY created_at", quizId)).map(toPractice);
+}
+
+export async function saveQuiz(q: Quiz): Promise<void> {
+  const d = await getDatabase();
+  await d.runAsync(
+    `INSERT OR REPLACE INTO quizzes (id, course_id, title, mode, time_limit_s, score, out_of, started_at, finished_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    q.id, q.courseId, q.title, q.mode, q.timeLimitS, q.score, q.outOf, q.startedAt, q.finishedAt, q.createdAt,
+  );
+}
+
+// A quiz and its questions together, so a half-saved quiz never appears.
+export async function saveQuizWithItems(q: Quiz, items: PracticeItem[]): Promise<void> {
+  const d = await getDatabase();
+  await d.withTransactionAsync(async () => {
+    await saveQuiz(q);
+    for (const p of items) await savePractice(p);
+  });
+}
+
+export async function deleteQuiz(id: string): Promise<void> {
+  const d = await getDatabase();
+  await d.withTransactionAsync(async () => {
+    await d.runAsync("DELETE FROM practice_items WHERE quiz_id = ?", id);
+    await d.runAsync("DELETE FROM quizzes WHERE id = ?", id);
+  });
 }

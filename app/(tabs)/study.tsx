@@ -2,7 +2,7 @@
 // course with its reasons; what is due for review; and the way to everything
 // else in Study mode.
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,6 +12,7 @@ import { getCourses, getErrors, getEvents, getPractice } from "../../lib/study/d
 import { addDaysKey, expand, minutesOf, toDateKey, nowMs } from "../../lib/study/recurrence";
 import { accuracyOf, rankWeakness, type Weakness } from "../../lib/study/score";
 import { refreshStudyAlerts } from "../../lib/study/alerts";
+import { phoneEvents, type PhoneEvent } from "../../lib/study/calendar-sync";
 import { startOfWeek } from "../../lib/planner/schedule";
 import { CATEGORY_LABELS, type Block, type Course, type StudyEvent } from "../../lib/study/types";
 import { colors, radii, spacing, typography } from "../../lib/theme";
@@ -75,6 +76,17 @@ export default function StudyScreen() {
     () => (mode === "day" ? expand(events, dayKey, dayKey) : expand(events, weekStart, addDaysKey(weekStart, 6))),
     [events, mode, dayKey, weekStart],
   );
+  // Phone and Google calendar events, shown grey as busy time. Only read if
+  // calendar access was already given (no prompt from here).
+  const [busy, setBusy] = useState<PhoneEvent[]>([]);
+  useEffect(() => {
+    if (mode !== "week") return;
+    let live = true;
+    void phoneEvents(new Date(`${weekStart}T00:00:00`), new Date(`${addDaysKey(weekStart, 6)}T23:59:59`))
+      .then((e) => live && setBusy(e.filter((x) => !x.allDay)))
+      .catch(() => {});
+    return () => void (live = false);
+  }, [mode, weekStart]);
   const weekMarks = useMemo(() => new Set(expand(events, weekStart, addDaysKey(weekStart, 6)).map((b) => b.date)), [events, weekStart]);
   const colourOf = (b: Block) => byCourse.get(byEvent.get(b.eventId)?.courseId ?? "")?.colour ?? colors.accent;
   const open = (b: Block) => router.push(`/study/event?id=${b.eventId}&date=${b.date}`);
@@ -123,7 +135,7 @@ export default function StudyScreen() {
             })}
           </>
         ) : (
-          <WeekGrid weekStart={weekStart} blocks={blocks} colourOf={colourOf} titleOf={(b) => byEvent.get(b.eventId)?.title ?? ""} onOpen={open} />
+          <WeekGrid weekStart={weekStart} busy={busy} blocks={blocks} colourOf={colourOf} titleOf={(b) => byEvent.get(b.eventId)?.title ?? ""} onOpen={open} />
         )}
 
         {weakest && (
@@ -174,7 +186,7 @@ export default function StudyScreen() {
   );
 }
 
-function WeekGrid({ weekStart, blocks, colourOf, titleOf, onOpen }: { weekStart: string; blocks: Block[]; colourOf: (b: Block) => string; titleOf: (b: Block) => string; onOpen: (b: Block) => void }) {
+function WeekGrid({ weekStart, busy, blocks, colourOf, titleOf, onOpen }: { weekStart: string; busy: PhoneEvent[]; blocks: Block[]; colourOf: (b: Block) => string; titleOf: (b: Block) => string; onOpen: (b: Block) => void }) {
   const days = Array.from({ length: 7 }, (_, i) => addDaysKey(weekStart, i));
   const today = toDateKey(new Date());
   return (
@@ -197,6 +209,18 @@ function WeekGrid({ weekStart, blocks, colourOf, titleOf, onOpen }: { weekStart:
         </View>
         {days.map((d) => (
           <View key={d} style={styles.gridCol}>
+            {busy
+              .filter((e) => toDateKey(new Date(e.startMs)) === d)
+              .map((e) => {
+                const s = new Date(e.startMs);
+                const top = Math.max(0, (s.getHours() + s.getMinutes() / 60 - FIRST_HOUR) * HOUR_PX);
+                const len = Math.max(12, ((e.endMs - e.startMs) / 3_600_000) * HOUR_PX - 2);
+                return (
+                  <View key={e.id} style={[styles.gridBlock, styles.busyBlock, { top, height: Math.min(len, Math.max(0, (LAST_HOUR - FIRST_HOUR) * HOUR_PX - top)) }]} accessible accessibilityLabel={`Busy in your calendar: ${e.title}`}>
+                    <Text style={[styles.gridText, { color: colors.textSecondary }]} numberOfLines={2}>{e.title}</Text>
+                  </View>
+                );
+              })}
             {blocks
               .filter((b) => b.date === d)
               .map((b) => {
@@ -236,5 +260,6 @@ const styles = StyleSheet.create({
   hour: { position: "absolute", ...typography.caption, color: colors.textMuted },
   gridCol: { flex: 1, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: colors.borderLight },
   gridBlock: { position: "absolute", left: 1, right: 1, borderRadius: 4, padding: 2, overflow: "hidden" },
+  busyBlock: { backgroundColor: colors.borderLight, opacity: 0.8 },
   gridText: { fontSize: 9, lineHeight: 11, color: "#FFFFFF", fontWeight: "600" },
 });

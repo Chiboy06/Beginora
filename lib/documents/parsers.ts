@@ -12,6 +12,8 @@ import {
   classifyDocument,
   base64ToBytes,
   docxXmlToText,
+  slideOrder,
+  slideXmlToText,
   UnsupportedDocumentError,
   DocumentParseError,
 } from "./parse-util";
@@ -57,7 +59,7 @@ async function ensurePdfWorker(pdfjs: typeof import("pdfjs-dist/legacy/build/pdf
   pdfWorkerReady = true;
 }
 
-async function parsePdf(uri: string): Promise<string> {
+async function parsePdf(uri: string): Promise<string[]> {
   try {
     const b64 = await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.Base64,
@@ -91,29 +93,68 @@ async function parsePdf(uri: string): Promise<string> {
       }
       pages.push(line.trim());
     }
-    return pages.join("\n\n").trim();
+    return pages;
   } catch (err) {
     if (err instanceof DocumentParseError) throw err;
     throw new DocumentParseError(err);
   }
 }
 
-// Extract plain text from a document by URI. Throws UnsupportedDocumentError for
-// unknown types, or a descriptive Error on parse failure.
-export async function parseDocument(
+// One page per slide. Speaker notes go under the slide text, because lecturers
+// often put the explanation there. shortcut: notes are matched by file number,
+// not through the slide's relationship file; that holds for decks saved by
+// PowerPoint and Google Slides. Read the .rels files if a deck mismatches.
+async function parsePptx(uri: string): Promise<string[]> {
+  try {
+    const b64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+    const zip = await JSZip.loadAsync(b64, { base64: true });
+    const paths = Object.keys(zip.files);
+    const notes = new Map(slideOrder(paths, "notesSlides").map((x) => [x.n, x.path]));
+    const slides = slideOrder(paths, "slides");
+    if (!slides.length) throw new Error("Not a valid .pptx (no slides)");
+    const pages: string[] = [];
+    for (const s of slides) {
+      const text = slideXmlToText(await zip.file(s.path)!.async("string"));
+      const notePath = notes.get(s.n);
+      // A notes page repeats its slide number as text: drop number-only lines.
+      const note = notePath ? slideXmlToText(await zip.file(notePath)!.async("string")).replace(/^\d+$/gm, "").trim() : "";
+      pages.push([text, note && `Notes: ${note}`].filter(Boolean).join("\n\n"));
+    }
+    return pages;
+  } catch (err) {
+    if (err instanceof DocumentParseError) throw err;
+    throw new DocumentParseError(err);
+  }
+}
+
+// Text of a document page by page: PDF pages, PowerPoint slides, or a single
+// page for TXT, MD and DOCX. Throws UnsupportedDocumentError for unknown types,
+// or a DocumentParseError when the file can't be read.
+export async function parsePages(
   uri: string,
   filename: string,
   mime?: string | null,
-): Promise<string> {
+): Promise<string[]> {
   const kind = classifyDocument(filename, mime);
   if (!kind) throw new UnsupportedDocumentError(filename.split(".").pop() ?? "");
   switch (kind) {
     case "txt":
     case "md":
-      return (await FileSystem.readAsStringAsync(uri)).trim();
+      return [(await FileSystem.readAsStringAsync(uri)).trim()];
     case "docx":
-      return parseDocx(uri);
+      return [await parseDocx(uri)];
     case "pdf":
       return parsePdf(uri);
+    case "pptx":
+      return parsePptx(uri);
   }
+}
+
+// The whole document as one string.
+export async function parseDocument(
+  uri: string,
+  filename: string,
+  mime?: string | null,
+): Promise<string> {
+  return (await parsePages(uri, filename, mime)).map((p) => p.trim()).filter(Boolean).join("\n\n");
 }

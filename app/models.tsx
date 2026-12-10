@@ -28,6 +28,7 @@ export default function ModelsScreen() {
   const downloadFromCatalog = useModelStore((s) => s.downloadFromCatalog);
   const downloadFromRepo = useModelStore((s) => s.downloadFromRepo);
   const activate = useModelStore((s) => s.activate);
+  const setRole = useModelStore((s) => s.setRole);
   const remove = useModelStore((s) => s.remove);
   const cancel = useModelStore((s) => s.cancel);
   const resume = useModelStore((s) => s.resume);
@@ -115,6 +116,7 @@ export default function ModelsScreen() {
                 model={m}
                 progress={progress[m.id]}
                 onActivate={activate}
+                onSetRole={setRole}
                 onCancel={cancel}
                 onResume={resume}
                 onRemove={confirmRemove}
@@ -270,6 +272,7 @@ function InstalledRow({
   model,
   progress,
   onActivate,
+  onSetRole,
   onCancel,
   onResume,
   onRemove,
@@ -277,6 +280,7 @@ function InstalledRow({
   model: InstalledModel;
   progress?: { bytesWritten: number; bytesTotal: number; etaSeconds: number | null; status: string };
   onActivate: (id: string) => void;
+  onSetRole: (id: string, role: InstalledModel["role"]) => void;
   onCancel: (id: string) => void;
   onResume: (id: string) => void;
   onRemove: (m: InstalledModel) => void;
@@ -289,6 +293,9 @@ function InstalledRow({
         <Text style={styles.rowMeta}>{formatBytes(model.sizeBytes)}</Text>
       </View>
       {model.hfRepo && <Text style={styles.rowHint}>{model.hfRepo}</Text>}
+      <Text style={styles.rowHint}>
+        {model.role === "embedding" ? "Used for: searching your documents" : "Used for: chat and answers"}
+      </Text>
       {isReasoningModel(`${model.displayName} ${model.hfRepo ?? ""} ${model.hfFile ?? ""}`) && (
         <Text style={styles.rowError}>{REASONING_MODEL_NOTE}</Text>
       )}
@@ -316,9 +323,20 @@ function InstalledRow({
             <Text style={styles.btnPrimaryText}>Resume</Text>
           </TouchableOpacity>
         )}
-        {model.state === "ready" && !model.isActive && (
+        {model.state === "ready" && !model.isActive && model.role === "primary" && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={() => onActivate(model.id)} activeOpacity={0.7}>
             <Text style={styles.btnPrimaryText}>Use this model</Text>
+          </TouchableOpacity>
+        )}
+        {model.state === "ready" && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={model.role === "embedding" ? "Use this model for chat instead" : "Use this model for document search instead"}
+            style={[styles.btn, styles.btnOutline]}
+            onPress={() => onSetRole(model.id, model.role === "embedding" ? "primary" : "embedding")}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.btnOutlineText}>{model.role === "embedding" ? "Use for chat" : "Use for documents"}</Text>
           </TouchableOpacity>
         )}
         {model.isActive && (

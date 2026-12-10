@@ -14,6 +14,8 @@ import { useChatStore } from "../lib/store/chat-store";
 import {
   importAndIndexDocument,
   listDocuments,
+  staleDocuments,
+  reindexDocuments,
   removeDocument,
   EmptyDocumentError,
   type IndexProgress,
@@ -66,6 +68,8 @@ function strings(lang: Language) {
       : "Download the Nomic Embed model from the Models screen to index and search documents.",
     getModel: it ? "Vai a Modelli" : "Go to Models",
     cancel: it ? "Annulla" : "Cancel",
+    reindexLabel: (n: number) =>
+      it ? `Reindicizza ${n} documenti per il nuovo modello di ricerca` : `Re-index ${n} document${n === 1 ? "" : "s"} for the new search model`,
     emptyDocTitle: it ? "Niente da indicizzare" : "Nothing to index",
     parseTitle: it ? "Impossibile leggere il file" : "Couldn't read the file",
     parseBody: it
@@ -86,11 +90,14 @@ export default function DocumentsScreen() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<IndexProgress | null>(null);
+  const [stale, setStale] = useState(0);
   const t = strings(language);
 
   const refresh = useCallback(async () => {
     try {
       setDocuments(await listDocuments());
+      // No embedding model installed: nothing to compare against yet.
+      setStale(await staleDocuments().then((d) => d.length, () => 0));
     } catch (err) {
       console.warn("Failed to load documents:", err);
     }
@@ -153,6 +160,23 @@ export default function DocumentsScreen() {
     }
   };
 
+  const handleReindex = async () => {
+    if (useChatStore.getState().isGenerating) {
+      Alert.alert(t.busyTitle, t.busyBody);
+      return;
+    }
+    setBusy(true);
+    try {
+      await reindexDocuments((done, total) => setProgress({ phase: "embedding", done, total }));
+      await refresh();
+    } catch (err) {
+      Alert.alert(t.importFailTitle, err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+
   const handleRemove = (doc: DocumentRecord) => {
     Alert.alert(t.removeTitle, t.removeBody(doc.filename), [
       { text: t.cancel, style: "cancel" },
@@ -178,6 +202,16 @@ export default function DocumentsScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.desc}>{t.desc}</Text>
+      {stale > 0 && !busy && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={t.reindexLabel(stale)}
+          style={styles.importBtn}
+          onPress={() => void handleReindex()}
+        >
+          <Text style={styles.importBtnText}>{t.reindexLabel(stale)}</Text>
+        </TouchableOpacity>
+      )}
 
       {documents.map((doc) => (
         <View key={doc.id} style={styles.row}>

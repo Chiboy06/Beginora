@@ -300,4 +300,30 @@ export const prefs = {
   set studyChecklist(v: string[]) {
     storage.set("study_checklist", JSON.stringify(v.slice(0, 10)));
   },
+  // Phone calendar Beginora writes classes and exams into; null = sync off.
+  get studyCalendarId(): string | null {
+    return storage.getString("study_calendar_id") ?? null;
+  },
+  set studyCalendarId(v: string | null) {
+    if (v) storage.set("study_calendar_id", v);
+    else storage.delete("study_calendar_id");
+  },
+  // Calendar alarms on synced events; off by default (Beginora rings its own).
+  get studyCalendarAlarms(): boolean {
+    return storage.getBoolean("study_calendar_alarms") ?? false;
+  },
+  set studyCalendarAlarms(v: boolean) {
+    storage.set("study_calendar_alarms", v);
+  },
+  // Phone calendar events already turned into Study events.
+  get studyImportedEventIds(): string[] {
+    try {
+      return JSON.parse(storage.getString("study_imported_event_ids") ?? "[]");
+    } catch {
+      return [];
+    }
+  },
+  set studyImportedEventIds(v: string[]) {
+    storage.set("study_imported_event_ids", JSON.stringify(v.slice(-500)));
+  },
 };

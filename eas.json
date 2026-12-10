@@ -8,37 +8,53 @@
       "distribution": "internal",
       "channel": "preview",
       "environment": "preview",
-      "android": { "buildType": "apk" },
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
         "ENABLE_CLOUD_SYNC": "false",
         "EAS_UPDATES_ENABLED": "true",
-        "EAS_UPDATE_CHANNEL": "preview"
+        "EAS_UPDATE_CHANNEL": "preview",
+        "EAS_SLUG": "hunterzzz",
+        "EAS_PROJECT_ID": "4783f099-9cb6-467c-a26e-7bb9ae2b1d59"
       }
     },
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "android": { "buildType": "apk" },
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
-        "ENABLE_CLOUD_SYNC": "false"
+        "ENABLE_CLOUD_SYNC": "false",
+        "EAS_SLUG": "hunterzzz",
+        "EAS_PROJECT_ID": "4783f099-9cb6-467c-a26e-7bb9ae2b1d59"
       }
     },
     "staging": {
       "distribution": "internal",
       "channel": "preview",
-      "android": { "buildType": "apk" },
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
         "ENABLE_CLOUD_SYNC": "false",
-        "EAS_UPDATE_CHANNEL": "preview"
+        "EAS_UPDATE_CHANNEL": "preview",
+        "EAS_SLUG": "hunterzzz",
+        "EAS_PROJECT_ID": "4783f099-9cb6-467c-a26e-7bb9ae2b1d59"
       }
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
-      "android": { "buildType": "app-bundle" },
+      "android": {
+        "buildType": "app-bundle"
+      },
       "env": {
         "ENABLE_CLOUD_SYNC": "false",
-        "EAS_UPDATE_CHANNEL": "production"
+        "EAS_UPDATE_CHANNEL": "production",
+        "EAS_SLUG": "hunterzzz",
+        "EAS_PROJECT_ID": "4783f099-9cb6-467c-a26e-7bb9ae2b1d59"
       }
     }
   },
