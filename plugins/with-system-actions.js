@@ -69,6 +69,12 @@ function withSystemActions(config) {
         }
       }
 
+      // PdfBox mentions an optional JPEG 2000 decoder that is not bundled; without
+      // this rule R8 stops the release build ("Missing class ... JP2Decoder").
+      const rules = path.join(config.modRequest.platformProjectRoot, "app/proguard-rules.pro");
+      const rule = "-dontwarn com.gemalto.jp2.**";
+      if (!fs.readFileSync(rules, "utf8").includes(rule)) fs.appendFileSync(rules, `\n${rule}\n`);
+
       // Copy Android resource files (widget layout, drawables, values, xml)
       const resSrcDir = path.join(
         config.modRequest.projectRoot,
