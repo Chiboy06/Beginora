@@ -27,6 +27,19 @@ function withNanoHttpd(config) {
   });
 }
 
+// ML Kit's Latin text reader, bundled in the app so it works offline.
+function withTextReader(config) {
+  return withAppBuildGradle(config, (cfg) => {
+    if (!cfg.modResults.contents.includes("com.google.mlkit:text-recognition")) {
+      cfg.modResults.contents = cfg.modResults.contents.replace(
+        /dependencies\s*\{/,
+        (m) => `${m}\n    implementation("com.google.mlkit:text-recognition:16.0.1")`,
+      );
+    }
+    return cfg;
+  });
+}
+
 function withSystemActions(config) {
   // Copy Kotlin source files into the generated android project
   config = withDangerousMod(config, [
@@ -275,6 +288,7 @@ function withSystemActions(config) {
   });
 
   config = withNanoHttpd(config);
+  config = withTextReader(config);
 
   return config;
 }

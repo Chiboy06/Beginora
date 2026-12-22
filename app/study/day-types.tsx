@@ -12,6 +12,7 @@ import { deleteDayType, getDayAssignments, getDayTypes, saveDayType, setDayAssig
 import { WEEKDAYS, type BlockKind, type DayType } from "../../lib/study/types";
 import { blocksToText, textToBlocks } from "../../lib/study/parse";
 import { colors, spacing, typography } from "../../lib/theme";
+import { tx } from "../../lib/ui/tr";
 import { nowMs } from "../../lib/study/recurrence";
 
 const KINDS: BlockKind[] = ["study", "review", "mock", "errors", "weekly", "free"];
@@ -38,9 +39,9 @@ export default function DayTypesScreen() {
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
-        <Text style={kit.sub}>Each block is one line: start-end, kind, then an optional label. Kinds: {KINDS.join(", ")}.</Text>
+        <Text style={kit.sub}>{tx("Each block is one line: start-end, kind, then an optional label. Kinds:")} {KINDS.join(", ")}.</Text>
 
-        <SectionTitle>Each weekday</SectionTitle>
+        <SectionTitle>{tx("Each weekday")}</SectionTitle>
         {WEEKDAYS.map((w, d) => (
           <View key={w} style={styles.weekRow}>
             <Text style={styles.day}>{w}</Text>
@@ -48,28 +49,28 @@ export default function DayTypesScreen() {
               {types.map((t) => (
                 <Chip key={t.id} label={t.name} selected={assign[`w${d}`] === t.id} onPress={() => void setKey(`w${d}`, t.id)} />
               ))}
-              <Chip label="None" selected={!assign[`w${d}`]} onPress={() => void setKey(`w${d}`, null)} />
+              <Chip label={tx("None")} selected={!assign[`w${d}`]} onPress={() => void setKey(`w${d}`, null)} />
             </View>
           </View>
         ))}
 
-        <SectionTitle>One date</SectionTitle>
+        <SectionTitle>{tx("One date")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
-          <TextInput value={date} onChangeText={setDate} placeholder="2026-12-24" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Date to change" />
+          <TextInput value={date} onChangeText={setDate} placeholder="2026-12-24" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Date to change")} />
           <View style={kit.chips}>
             {types.map((t) => (
-              <Chip key={t.id} label={t.name} onPress={() => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? void setKey(date, t.id) : Alert.alert("Date", "Use the form 2026-12-24."))} />
+              <Chip key={t.id} label={t.name} onPress={() => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? void setKey(date, t.id) : Alert.alert(tx("Date"), tx("Use the form 2026-12-24.")))} />
             ))}
           </View>
           {overrides.map(([k, id]) => (
             <View key={k} style={styles.weekRow}>
               <Text style={[styles.text, { flex: 1 }]}>{k}: {types.find((t) => t.id === id)?.name ?? "?"}</Text>
-              <Button label="Remove" kind="quiet" onPress={() => void setKey(k, null)} />
+              <Button label={tx("Remove")} kind="quiet" onPress={() => void setKey(k, null)} />
             </View>
           ))}
         </Card>
 
-        <SectionTitle action={{ label: "New type", onPress: () => void saveDayType({ id: uuid(), name: "New day type", blocks: [], createdAt: nowMs() }).then(load) }}>Day types</SectionTitle>
+        <SectionTitle action={{ label: tx("New type"), onPress: () => void saveDayType({ id: uuid(), name: tx("New day type"), blocks: [], createdAt: nowMs() }).then(load) }}>{tx("Day types")}</SectionTitle>
         {types.map((t) => (
           <DayTypeCard key={t.id} type={t} onChanged={load} />
         ))}
@@ -83,21 +84,21 @@ function DayTypeCard({ type, onChanged }: { type: DayType; onChanged: () => void
   const [text, setText] = useState(blocksToText(type.blocks));
   const blocks = textToBlocks(text);
   const save = async () => {
-    if (!blocks) return Alert.alert("Blocks", "Each line needs a start-end time and a kind, for example: 09:00-11:00 study");
+    if (!blocks) return Alert.alert(tx("Blocks"), tx("Each line needs a start-end time and a kind, for example: 09:00-11:00 study"));
     await saveDayType({ ...type, name: name.trim() || type.name, blocks });
     onChanged();
   };
   return (
     <Card style={{ gap: spacing.sm }}>
-      <TextInput value={name} onChangeText={setName} style={[kit.input, styles.name]} accessibilityLabel="Day type name" maxLength={40} />
-      <TextInput value={text} onChangeText={setText} style={[kit.input, { minHeight: 90, textAlignVertical: "top", fontFamily: "monospace" }]} multiline accessibilityLabel={`${type.name} blocks`} placeholder="09:00-11:00 study" placeholderTextColor={colors.textPlaceholder} />
-      {!blocks && <Text style={{ color: colors.error }}>A line is not in the form 09:00-11:00 study.</Text>}
+      <TextInput value={name} onChangeText={setName} style={[kit.input, styles.name]} accessibilityLabel={tx("Day type name")} maxLength={40} />
+      <TextInput value={text} onChangeText={setText} style={[kit.input, { minHeight: 90, textAlignVertical: "top", fontFamily: "monospace" }]} multiline accessibilityLabel={tx("{0} blocks", type.name)} placeholder="09:00-11:00 study" placeholderTextColor={colors.textPlaceholder} />
+      {!blocks && <Text style={{ color: colors.error }}>{tx("A line is not in the form 09:00-11:00 study.")}</Text>}
       <View style={styles.weekRow}>
-        <Button label="Save" kind="secondary" onPress={() => void save()} style={{ flex: 1 }} />
+        <Button label={tx("Save")} kind="secondary" onPress={() => void save()} style={{ flex: 1 }} />
         <Button
-          label="Delete"
+          label={tx("Delete")}
           kind="danger"
-          onPress={() => Alert.alert(`Delete ${type.name}?`, undefined, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void deleteDayType(type.id).then(onChanged) }])}
+          onPress={() => Alert.alert(tx("Delete {0}?", type.name), undefined, [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: () => void deleteDayType(type.id).then(onChanged) }])}
         />
       </View>
     </Card>

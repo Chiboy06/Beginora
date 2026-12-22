@@ -1,31 +1,31 @@
-import { useEffect, useLayoutEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+// One task: its next step in front, the path below, everything else under "More".
+
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { Button, Card, Hero, Row, SectionTitle, kit } from "../../components/Kit";
+import { GlassScreen } from "../../components/GlassSurface";
 import { useTaskStore } from "../../lib/store/task-store";
+import { prefs } from "../../lib/store/prefs";
 import { decompose } from "../../lib/ai/decomposer";
 import { getTaskOutcomes, type TaskOutcomeRecord } from "../../lib/storage/database";
 import { cancelLocalReminder, scheduleLocalReminder } from "../../lib/native/reminders";
 import { sendTaskSummary } from "../../lib/telegram/telegram-service";
-import { GlassScreen, GlassSurface } from "../../components/GlassSurface";
-import { colors, radii, spacing, typography } from "../../lib/theme";
-import { dayLabel, REPEAT_LABELS, timeLabel } from "../../lib/planner/schedule";
+import { stepsOf } from "../../lib/planner/pond";
+import { makeSmaller } from "../../lib/planner/smaller";
+import { dayLabel, repeatLabel, timeLabel } from "../../lib/planner/schedule";
+import { tr, tx } from "../../lib/ui/tr";
+import { colors, spacing } from "../../lib/theme";
 
 function outcomeLabel(outcome: TaskOutcomeRecord["outcome"]): string {
   const labels: Record<TaskOutcomeRecord["outcome"], string> = {
-    started: "Started a focus session",
-    completed: "Marked the first step done",
-    snoozed: "Snoozed for another time",
-    wrong_moment: "This step wasn’t the right fit",
-    stopped: "Stopped the focus session",
-    retried: "Asked for another first step",
+    started: tr("Started a focus session", "Hai iniziato"),
+    completed: tr("Marked the first step done", "Passo finito"),
+    snoozed: tr("Snoozed for another time", "Rimandata"),
+    wrong_moment: tr("This step wasn’t the right fit", "Il passo non andava bene"),
+    stopped: tr("Stopped the focus session", "Ti sei fermato"),
+    retried: tr("Asked for another first step", "Hai chiesto un passo più piccolo"),
   };
   return labels[outcome];
 }
@@ -33,9 +33,9 @@ function outcomeLabel(outcome: TaskOutcomeRecord["outcome"]): string {
 export default function TaskDetailScreen() {
   const { id = "" } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const navigation = useNavigation();
   const task = useTaskStore((s) => s.tasks.find((item) => item.id === id));
   const setPlan = useTaskStore((s) => s.setPlan);
+  const finishStep = useTaskStore((s) => s.finishStep);
   const setStatusWithOutcome = useTaskStore((s) => s.setStatusWithOutcome);
   const setReminderId = useTaskStore((s) => s.setReminderId);
   const cancelReminder = useTaskStore((s) => s.cancelReminder);
@@ -43,24 +43,8 @@ export default function TaskDetailScreen() {
   const removeTask = useTaskStore((s) => s.removeTask);
   const [decomposing, setDecomposing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showSteps, setShowSteps] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [outcomes, setOutcomes] = useState<TaskOutcomeRecord[]>([]);
-
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: task?.title ?? "Task",
-      headerRight: () => task ? (
-        <TouchableOpacity
-          onPress={() => router.push({ pathname: "/task/edit", params: { id: task.id } })}
-          accessibilityRole="button"
-          accessibilityLabel="Edit task"
-          style={styles.headerBtn}
-        >
-          <Text style={styles.link}>Edit</Text>
-        </TouchableOpacity>
-      ) : null,
-    });
-  }, [navigation, task, router]);
 
   useEffect(() => {
     if (!id) return;
@@ -92,10 +76,11 @@ export default function TaskDetailScreen() {
     if (!task) return;
     setBusy(true);
     try {
-      await setStatusWithOutcome(task.id, "done", "completed");
+      const last = await finishStep(task.id);
+      if (prefs.celebrate) router.push({ pathname: "/task/done", params: { id: task.id, last: last ? "1" : "0" } });
       await refreshOutcomes();
     } catch {
-      Alert.alert("Couldn’t save that yet", "Please try again in a moment.");
+      Alert.alert(tr("That didn't save", "Non salvato"), tr("Please try again in a moment.", "Riprova tra un momento."));
     } finally {
       setBusy(false);
     }
@@ -108,7 +93,7 @@ export default function TaskDetailScreen() {
       await setStatusWithOutcome(task.id, "snoozed", "snoozed");
       router.back();
     } catch {
-      Alert.alert("Couldn’t snooze this task", "Please try again in a moment.");
+      Alert.alert(tr("Couldn’t snooze this task", "Non è stato possibile rimandarla"), tr("Please try again in a moment.", "Riprova tra un momento."));
     } finally {
       setBusy(false);
     }
@@ -119,13 +104,11 @@ export default function TaskDetailScreen() {
     setBusy(true);
     try {
       await recordOutcome(task.id, "wrong_moment");
-      const result = await decompose(task.title);
-      await setPlan(task.id, result.firstAction, result.steps);
-      await recordOutcome(task.id, "retried");
+      if (await makeSmaller(task)) await recordOutcome(task.id, "retried");
+      else Alert.alert(tr("It is already small", "È già piccolo"), tr("Try just the first ten seconds of it.", "Prova solo i primi dieci secondi."));
       await refreshOutcomes();
-      setShowSteps(false);
     } catch {
-      Alert.alert("Couldn’t find another step", "Your task is still saved. Please try again.");
+      Alert.alert(tr("Couldn’t find another step", "Nessun altro passo trovato"), tr("Your task is still saved. Please try again.", "La tua attività è salva. Riprova."));
     } finally {
       setBusy(false);
     }
@@ -136,9 +119,9 @@ export default function TaskDetailScreen() {
     setBusy(true);
     try {
       await setStatusWithOutcome(task.id, "active", "started");
-      router.push({ pathname: "/task/focus", params: { id: task.id } });
+      router.push({ pathname: "/task/focus", params: { id: task.id, minutes: "10" } });
     } catch {
-      Alert.alert("Couldn’t start the focus session", "Please try again in a moment.");
+      Alert.alert(tr("Couldn’t start the focus session", "Non è stato possibile iniziare"), tr("Please try again in a moment.", "Riprova tra un momento."));
     } finally {
       setBusy(false);
     }
@@ -150,21 +133,21 @@ export default function TaskDetailScreen() {
     let unpersistedReminderId: string | null = null;
     try {
       const result = await scheduleLocalReminder(
-        "A gentle task reminder is ready when you are.",
+        tr("A gentle task reminder is ready when you are.", "Quando vuoi, la tua attività ti aspetta."),
         new Date(Date.now() + 15 * 60 * 1000).toISOString(),
         null,
         { kind: "task", taskId: task.id },
       );
       if (!result.success || !result.identifier) {
-        Alert.alert("Reminder not set", result.message);
+        Alert.alert(tr("Reminder not set", "Promemoria non impostato"), result.message);
         return;
       }
       unpersistedReminderId = result.identifier;
       await setReminderId(task.id, result.identifier);
       unpersistedReminderId = null;
-      Alert.alert("One reminder set", "I’ll give you a quiet reminder in about 15 minutes.");
+      Alert.alert(tr("One reminder set", "Promemoria impostato"), tr("I’ll give you a quiet reminder in about 15 minutes.", "Ti avviso tra circa 15 minuti."));
     } catch {
-      Alert.alert("Reminder not set", "You can still return to this task whenever you’re ready.");
+      Alert.alert(tr("Reminder not set", "Promemoria non impostato"), tr("You can still return to this task whenever you’re ready.", "Puoi tornare a questa attività quando vuoi."));
     } finally {
       if (unpersistedReminderId) await cancelLocalReminder(unpersistedReminderId);
       setBusy(false);
@@ -176,9 +159,9 @@ export default function TaskDetailScreen() {
     setBusy(true);
     try {
       await cancelReminder(task.id);
-      Alert.alert("Reminder cancelled", "The local notification was cancelled on this device.");
+      Alert.alert(tr("Reminder cancelled", "Promemoria annullato"), tr("The local notification was cancelled on this device.", "La notifica è stata annullata."));
     } catch {
-      Alert.alert("Reminder status", useTaskStore.getState().error ?? "I couldn’t update this reminder. Please try again.");
+      Alert.alert(tr("Reminder status", "Promemoria"), useTaskStore.getState().error ?? tx("I couldn’t update this reminder. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -190,9 +173,9 @@ export default function TaskDetailScreen() {
     try {
       const result = await sendTaskSummary(task.title, task.firstAction);
       if (result.ok) {
-        Alert.alert("Sent", "Task summary sent to your Telegram.");
+        Alert.alert(tr("Sent", "Inviato"), tr("Task summary sent to your Telegram.", "Riepilogo inviato a Telegram."));
       } else {
-        Alert.alert("Not sent", result.error ?? "Check your Telegram settings.");
+        Alert.alert(tr("Not sent", "Non inviato"), result.error ?? tx("Check your Telegram settings."));
       }
     } finally {
       setBusy(false);
@@ -200,17 +183,17 @@ export default function TaskDetailScreen() {
   };
 
   const handleDelete = () => {
-    Alert.alert("Remove task", "Remove this task and its local activity? This can’t be undone.", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(tr("Remove task", "Rimuovi attività"), tr("Remove this task and its local activity? This can’t be undone.", "Rimuovere questa attività? Non si può annullare."), [
+      { text: tr("Cancel", "Annulla"), style: "cancel" },
       {
-        text: "Remove",
+        text: tr("Remove", "Rimuovi"),
         style: "destructive",
         onPress: async () => {
           try {
             if (task) await removeTask(task.id);
             router.back();
           } catch {
-            Alert.alert("Couldn’t remove task", "Please try again in a moment.");
+            Alert.alert(tr("Couldn’t remove task", "Non è stato possibile rimuoverla"), tr("Please try again in a moment.", "Riprova tra un momento."));
           }
         },
       },
@@ -219,240 +202,90 @@ export default function TaskDetailScreen() {
 
   if (!task) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.notFound}>Task not found.</Text>
-        <TouchableOpacity onPress={() => router.back()} accessibilityRole="button">
-          <Text style={styles.link}>Go back</Text>
-        </TouchableOpacity>
-      </View>
+      <GlassScreen>
+        <View style={styles.center}>
+          <Text style={kit.body}>{tr("This task isn't here any more.", "Questa attività non c'è più.")}</Text>
+          <Button label={tr("Go back", "Indietro")} kind="quiet" onPress={() => router.back()} />
+        </View>
+      </GlassScreen>
     );
   }
 
   const isDone = task.status === "done";
-  const isEmailTask = /\b(email|reply|respond|mail|message)\b/i.test(`${task.title} ${task.firstAction ?? ""}`);
+  const isEmailTask = /\b(e-?mail|reply|respond|mail|message|rispondere|messaggio)\b/i.test(`${task.title} ${task.firstAction ?? ""}`);
+  const { all, at } = stepsOf(task);
+  const when = task.dueAt !== null
+    ? `${dayLabel(new Date(task.dueAt))} · ${timeLabel(new Date(task.dueAt))}${task.repeat && task.repeat !== "never" ? ` · ${repeatLabel(task.repeat)}` : ""}`
+    : tr("No time yet", "Ancora senza orario");
 
   return (
     <GlassScreen>
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>{task.title}</Text>
+      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.md }]}>
+        <Text style={kit.h1} accessibilityRole="header">{task.title}</Text>
+        {!!task.notes && <Text style={kit.body}>{task.notes}</Text>}
 
-      <TouchableOpacity
-        onPress={() => router.push({ pathname: "/task/edit", params: { id: task.id } })}
-        accessibilityRole="button"
-        accessibilityLabel="Change date, time or repeat"
-        style={styles.whenRow}
-      >
-        <Text style={styles.whenText}>
-          {task.dueAt !== null
-            ? `${dayLabel(new Date(task.dueAt))} · ${timeLabel(new Date(task.dueAt))}${task.repeat && task.repeat !== "never" ? ` · ${REPEAT_LABELS[task.repeat]}` : ""}`
-            : "No time yet · Sort later"}
-        </Text>
-        <Text style={styles.link}>Change</Text>
-      </TouchableOpacity>
-      {!!task.notes && <Text style={styles.notes}>{task.notes}</Text>}
-
-      <GlassSurface style={styles.firstActionCard}>
-        <Text style={styles.firstActionLabel}>Start here</Text>
-        {decomposing ? (
-          <View style={styles.loadingRow}>
-            <ActivityIndicator color={colors.accent} size="small" />
-            <Text style={styles.secondaryText}>Finding one small step…</Text>
-          </View>
+        {isDone ? (
+          <Card><Text style={kit.body}>{tr("Finished. The stone is in your pond.", "Finita. Il sasso è nel tuo stagno.")}</Text></Card>
         ) : (
-          <Text style={styles.firstActionText}>
-            {task.firstAction ?? "Your first step will appear here."}
-          </Text>
+          <Hero style={{ paddingBottom: 10 }}>
+            <Text style={kit.heroEyebrow}>{all.length > 1 ? tr(`Step ${at + 1} of ${all.length}`, `Passo ${at + 1} di ${all.length}`) : tr("Start here", "Inizia da qui")}</Text>
+            {decomposing ? (
+              <View style={styles.row}><ActivityIndicator color="#FFFFFF" /><Text style={kit.heroEyebrow}>{tr("Finding one small step…", "Cerco un piccolo passo…")}</Text></View>
+            ) : (
+              <Text style={kit.heroTitle}>{task.firstAction ?? tr("Your first step will appear here.", "Il primo passo apparirà qui.")}</Text>
+            )}
+            <Button label={tr("Start 10 minutes", "Inizia 10 minuti")} kind="sun" onPress={() => void handleStart()} disabled={busy || !task.firstAction} />
+            <Button label={tr("Make it smaller", "Rendilo più piccolo")} kind="quiet" light onPress={() => void handleRetry()} disabled={busy || decomposing || !task.firstAction} />
+          </Hero>
         )}
-        {!!task.firstAction && <Text style={styles.durationText}>A small step to begin with</Text>}
-      </GlassSurface>
+        {!isDone && <Button label={tr("This step is done", "Questo passo è fatto")} kind="secondary" onPress={() => void handleDone()} disabled={busy || decomposing} />}
 
-      <Text style={styles.encouragement}>You only need to begin. You can stop whenever you want.</Text>
+        {all.length > 1 && (
+          <>
+            <SectionTitle>{tr("The path", "Il percorso")}</SectionTitle>
+            {all.map((step, i) => {
+              const past = isDone || i < at;
+              return (
+                <View key={`${i}${step}`} style={styles.step} accessible accessibilityLabel={`${i + 1}. ${step}${past ? tr(", done", ", fatto") : ""}`}>
+                  <Ionicons name={past ? "checkmark-circle" : i === at ? "ellipse" : "ellipse-outline"} size={24} color={past ? colors.success : i === at ? colors.sun : colors.textMuted} />
+                  <Text style={[kit.body, { flex: 1 }, past && { color: colors.textMuted }]}>{step}</Text>
+                </View>
+              );
+            })}
+          </>
+        )}
 
-      <TouchableOpacity
-        style={[styles.primaryButton, (busy || !task.firstAction || isDone) && styles.disabledButton]}
-        onPress={handleStart}
-        disabled={busy || !task.firstAction || isDone}
-        accessibilityRole="button"
-      >
-        <Text style={styles.primaryButtonText}>Start 5 minutes</Text>
-      </TouchableOpacity>
-
-      <View style={styles.actionRow}>
-        <TouchableOpacity
-          style={[styles.secondaryButton, busy && styles.disabledButton]}
-          onPress={handleDone}
-          disabled={busy || isDone}
-          accessibilityRole="button"
-        >
-          <Text style={styles.secondaryButtonText}>Done</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.secondaryButton, busy && styles.disabledButton]}
-          onPress={handleSnooze}
-          disabled={busy || isDone}
-          accessibilityRole="button"
-        >
-          <Text style={styles.secondaryButtonText}>Snooze</Text>
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity
-        style={styles.quietButton}
-        onPress={handleRetry}
-        disabled={busy || decomposing || isDone}
-        accessibilityRole="button"
-      >
-        <Text style={styles.quietButtonText}>Not the right step? Try another</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={[styles.reminderButton, (busy || !!task.reminderId || isDone) && styles.disabledButton]}
-        onPress={handleReminder}
-        disabled={busy || !!task.reminderId || isDone}
-        accessibilityRole="button"
-      >
-        <Text style={styles.reminderText}>
-          {task.reminderId ? "One reminder is set" : "Remind me once in 15 minutes"}
-        </Text>
-      </TouchableOpacity>
-      {task.reminderId && (
-        <>
-          <Text style={styles.reminderHint}>Snoozing the task does not cancel this separate reminder.</Text>
-          <TouchableOpacity
-            style={styles.quietButton}
-            onPress={handleCancelReminder}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Cancel the scheduled task reminder"
-          >
-            <Text style={styles.quietButtonText}>Cancel reminder</Text>
-          </TouchableOpacity>
-        </>
-      )}
-
-      {isEmailTask && (
-        <TouchableOpacity
-          style={styles.emailButton}
-          onPress={() => router.push({
-            pathname: "/email",
-            params: {
-              subject: task.title.slice(0, 200),
-              body: `Task: ${task.title}\n\nFirst step: ${task.firstAction ?? "Open your email app and start a draft."}\n\n`,
-            },
-          })}
-          accessibilityRole="button"
-          accessibilityLabel="Open an editable email draft for this task"
-        >
-          <Text style={styles.emailButtonText}>Draft in email app</Text>
-        </TouchableOpacity>
-      )}
-
-      {task.steps.length > 0 && (
-        <View style={styles.section}>
-          <TouchableOpacity
-            style={styles.stepsToggle}
-            onPress={() => setShowSteps((value) => !value)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showSteps }}
-          >
-            <Text style={styles.sectionTitle}>Possible next steps</Text>
-            <Text style={styles.toggleMark}>{showSteps ? "−" : "+"}</Text>
-          </TouchableOpacity>
-          {showSteps && task.steps.map((step, index) => (
-            <View key={`${index}-${step}`} style={styles.stepRow}>
-              <View style={styles.stepNumber}><Text style={styles.stepNumberText}>{index + 1}</Text></View>
-              <Text style={styles.stepText}>{step}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {outcomes.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Recent activity</Text>
-          {outcomes.slice(0, 4).map((entry) => (
-            <View key={entry.id} style={styles.activityRow}>
-              <Text style={styles.activityText}>{outcomeLabel(entry.outcome)}</Text>
-              <Text style={styles.activityDate}>{new Date(entry.createdAt).toLocaleString()}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      <TouchableOpacity
-        style={styles.telegramButton}
-        onPress={handleSendTelegram}
-        disabled={busy}
-        accessibilityRole="button"
-        accessibilityLabel="Send task summary to Telegram"
-      >
-        <Text style={styles.telegramButtonText}>Send to Telegram</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.deleteButton} onPress={handleDelete} accessibilityRole="button">
-        <Text style={styles.deleteText}>Remove task and activity</Text>
-      </TouchableOpacity>
-    </ScrollView>
+        <Row icon="time-outline" title={when} sub={tr("Change time, repeat or notes", "Cambia orario, ripetizione o note")} onPress={() => router.push({ pathname: "/task/edit", params: { id: task.id } })} />
+        <Row icon="ellipsis-horizontal" title={tr("More", "Altro")} onPress={() => setShowMore((v) => !v)} right={<Ionicons name={showMore ? "chevron-up" : "chevron-down"} size={20} color={colors.textMuted} />} />
+        {showMore && (
+          <>
+            {!isDone && (task.reminderId
+              ? <Row icon="notifications-off-outline" title={tr("Cancel the reminder", "Annulla il promemoria")} onPress={() => void handleCancelReminder()} />
+              : <Row icon="notifications-outline" title={tr("Remind me in 15 minutes", "Ricordamelo tra 15 minuti")} onPress={() => void handleReminder()} />)}
+            {!isDone && <Row icon="moon-outline" title={tr("Not now, put it aside", "Non ora, mettila da parte")} onPress={() => void handleSnooze()} />}
+            {isEmailTask && (
+              <Row
+                icon="mail-outline"
+                title={tr("Draft an email", "Scrivi una bozza di email")}
+                onPress={() => router.push({ pathname: "/email", params: { subject: task.title.slice(0, 200), body: `${task.title}\n\n${task.firstAction ?? ""}\n\n` } })}
+              />
+            )}
+            <Row icon="paper-plane-outline" title={tr("Send to Telegram", "Invia a Telegram")} onPress={() => void handleSendTelegram()} />
+            {outcomes.length > 0 && (
+              <Card style={{ gap: spacing.sm }}>
+                {outcomes.slice(0, 4).map((entry) => <Text key={entry.id} style={kit.muted}>{outcomeLabel(entry.outcome)} · {dayLabel(new Date(entry.createdAt))} {timeLabel(new Date(entry.createdAt))}</Text>)}
+              </Card>
+            )}
+            <Button label={tr("Remove this task", "Rimuovi questa attività")} kind="danger" onPress={handleDelete} />
+          </>
+        )}
+      </ScrollView>
     </GlassScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "transparent" },
-  content: { padding: spacing.xl, paddingBottom: 60 },
-  title: { ...typography.heading, color: colors.textPrimary, marginBottom: 20 },
-  firstActionCard: {
-    borderRadius: radii.lg,
-    padding: spacing.xl,
-    marginBottom: 14,
-    borderWidth: 1,
-  },
-  firstActionLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: colors.accent,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-    marginBottom: 10,
-  },
-  firstActionText: { fontSize: 20, color: colors.textPrimary, lineHeight: 29, fontWeight: "600" },
-  durationText: { fontSize: 13, color: colors.textSecondary, marginTop: 12 },
-  encouragement: { fontSize: 14, color: colors.textSecondary, lineHeight: 21, marginBottom: 18 },
-  loadingRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  primaryButton: { backgroundColor: colors.accent, paddingVertical: 16, borderRadius: radii.md, alignItems: "center" },
-  primaryButtonText: { color: colors.onAccent, fontSize: 16, fontWeight: "700" },
-  actionRow: { flexDirection: "row", gap: 10, marginTop: 12 },
-  secondaryButton: { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, paddingVertical: 13, alignItems: "center" },
-  secondaryButtonText: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
-  quietButton: { paddingVertical: 14, alignItems: "center" },
-  quietButtonText: { color: colors.accent, fontSize: 14, fontWeight: "600" },
-  reminderButton: { backgroundColor: colors.surface, borderRadius: radii.md, padding: 13, alignItems: "center", borderWidth: 1, borderColor: colors.border, marginBottom: 8 },
-  reminderText: { color: colors.textSecondary, fontSize: 14, fontWeight: "600" },
-  reminderHint: { color: colors.textMuted, fontSize: 12, textAlign: "center", lineHeight: 18, marginBottom: 4 },
-  emailButton: { backgroundColor: colors.accentMuted, borderRadius: radii.md, padding: 13, alignItems: "center", borderWidth: 1, borderColor: colors.accentSoft, marginTop: 6 },
-  emailButtonText: { color: colors.accent, fontSize: 14, fontWeight: "700" },
-  disabledButton: { opacity: 0.5 },
-  section: { marginTop: 24 },
-  stepsToggle: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8 },
-  sectionTitle: { ...typography.sectionTitle, color: colors.textMuted },
-  toggleMark: { fontSize: 22, color: colors.textMuted },
-  stepRow: { flexDirection: "row", alignItems: "flex-start", gap: 12, marginTop: 12 },
-  stepNumber: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.accentMuted, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  stepNumberText: { fontSize: 13, fontWeight: "700", color: colors.accent },
-  stepText: { flex: 1, fontSize: 15, color: colors.textPrimary, lineHeight: 22 },
-  activityRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  activityText: { color: colors.textPrimary, fontSize: 14 },
-  activityDate: { color: colors.textMuted, fontSize: 12, marginTop: 4 },
-  telegramButton: { backgroundColor: colors.surfaceMuted, borderRadius: radii.md, padding: 13, alignItems: "center", borderWidth: 1, borderColor: colors.border, marginTop: 8 },
-  telegramButtonText: { color: colors.textSecondary, fontSize: 14, fontWeight: "600" },
-  deleteButton: { paddingVertical: 16, alignItems: "center", marginTop: 12 },
-  deleteText: { color: colors.error, fontSize: 13, fontWeight: "600" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
-  notFound: { fontSize: 16, color: colors.textMuted, marginBottom: 12 },
-  link: { fontSize: 15, color: colors.accent, fontWeight: "600" },
-  secondaryText: { fontSize: 15, color: colors.textSecondary },
-  headerBtn: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center" },
-  whenRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 48, paddingHorizontal: spacing.lg, borderRadius: radii.md, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, marginBottom: 12 },
-  whenText: { fontSize: 15, color: colors.textPrimary, fontWeight: "600", flex: 1 },
-  notes: { fontSize: 15, color: colors.textSecondary, lineHeight: 22, marginBottom: 16 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, padding: spacing.xxl },
+  row: { flexDirection: "row", gap: spacing.sm, alignItems: "center" },
+  step: { flexDirection: "row", gap: spacing.md, alignItems: "center", minHeight: 40 },
 });

@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { WebView } from "react-native-webview";
 import { notePageHtml } from "../lib/study/note-html";
+import { tx } from "../lib/ui/tr";
 import { colors } from "../lib/theme";
 
 export function MathNote({ body }: { body: string }) {
@@ -26,7 +27,7 @@ export function MathNote({ body }: { body: string }) {
         const h = Number(e.nativeEvent.data);
         if (h > 0 && Math.abs(h - height) > 2) setHeight(h + 8);
       }}
-      accessibilityLabel="Note with equations"
+      accessibilityLabel={tx("Note with equations")}
     />
   );
 }

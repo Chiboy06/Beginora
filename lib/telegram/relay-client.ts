@@ -72,9 +72,12 @@ export async function relaySend(text: string, html = false): Promise<void> {
   await request("/send", { method: "POST", body: { text, html } });
 }
 
-export async function relayInbox(): Promise<string[]> {
-  const data = await request("/inbox");
-  return Array.isArray(data?.messages) ? data.messages.map((m: { text?: unknown }) => String(m?.text ?? "")).filter(Boolean) : [];
+// `after` is the last message already handled: the relay deletes up to it, so a
+// reply lost on a bad connection is delivered again instead of vanishing.
+export async function relayInbox(after: number): Promise<{ id: number; text: string }[]> {
+  const data = await request(`/inbox?after=${after}`);
+  if (!Array.isArray(data?.messages)) return [];
+  return data.messages.map((m: { id?: unknown; text?: unknown }) => ({ id: Number(m?.id) || 0, text: String(m?.text ?? "") }));
 }
 
 export async function relayUnlink(): Promise<void> {

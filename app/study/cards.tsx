@@ -2,27 +2,40 @@
 // fixed or adaptive as chosen in Study settings), walk the memory palace in
 // order, and add cards with a place and a vivid picture.
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Speech from "expo-speech";
 import { Button, Card, Chip, SectionTitle, kit } from "../../components/Kit";
+import { ProgressBar } from "../../components/FileList";
 import { GlassScreen } from "../../components/GlassSurface";
+import { buildDeck } from "../../lib/study/deck";
+import { getReadyMaterials } from "../../lib/study/materials";
+import { useImports } from "../../lib/documents/importer";
 import { deleteCard, getCards, getCourse, makeCard, saveCard } from "../../lib/study/db";
 import { suggestPicture } from "../../lib/study/ai";
 import { nextReview } from "../../lib/study/score";
 import { prefs } from "../../lib/store/prefs";
-import type { Flashcard, Mark } from "../../lib/study/types";
+import type { DocumentRecord } from "../../lib/storage/database";
+import type { Course, Flashcard, Mark } from "../../lib/study/types";
 import { colors, radii, spacing, typography } from "../../lib/theme";
+import { tx } from "../../lib/ui/tr";
 import { nowMs } from "../../lib/study/recurrence";
 
 type Mode = "review" | "palace" | "all";
 
 export default function CardsScreen() {
-  const { courseId } = useLocalSearchParams<{ courseId: string }>();
+  const { courseId, make } = useLocalSearchParams<{ courseId: string; make?: string }>();
   const [cards, setCards] = useState<Flashcard[]>([]);
-  const [code, setCode] = useState("");
+  const [course, setCourse] = useState<Course | null>(null);
+  const [files, setFiles] = useState<DocumentRecord[]>([]);
+  const [deck, setDeck] = useState<{ count: number; documentId: string | null; topics: string[] }>({ count: 10, documentId: null, topics: [] });
+  const [making, setMaking] = useState<{ made: number; of: number } | null>(null);
+  const [adding, setAdding] = useState(make === "1");
+  const token = useRef({ cancelled: false });
+  const version = useImports((s) => s.version);
+  const code = course?.code ?? "";
   const [mode, setMode] = useState<Mode>("review");
   const [shown, setShown] = useState(false);
   const [palaceAt, setPalaceAt] = useState(0);
@@ -34,22 +47,53 @@ export default function CardsScreen() {
     void (async () => {
       setNow(nowMs());
       setCards(await getCards(courseId));
-      setCode((await getCourse(courseId))?.code ?? "");
+      setCourse(await getCourse(courseId));
+      setFiles(await getReadyMaterials(courseId));
     })().catch(() => {});
   }, [courseId]);
   useFocusEffect(load);
+  useEffect(load, [load, version]);
+  useEffect(
+    () => () => {
+      token.current.cancelled = true;
+      void Speech.stop();
+    },
+    [],
+  );
+
+  const makeDeck = async () => {
+    if (!course || making) return;
+    token.current = { cancelled: false };
+    setMaking({ made: 0, of: deck.count });
+    try {
+      const made = await buildDeck(course, deck, (n, of) => setMaking({ made: n, of }), token.current);
+      if (made) {
+        setAdding(false);
+        setMode("review");
+      } else if (!token.current.cancelled) Alert.alert(tx("Cards"), tx("No new cards came out of this. Pick another file or topic, or try a larger model."));
+    } catch (e) {
+      Alert.alert(tx("Cards"), e instanceof Error ? e.message : String(e));
+    } finally {
+      setMaking(null);
+      load();
+    }
+  };
 
   const due = cards.filter((c) => c.dueAt <= now);
   const card = due[0];
   const palace = cards.filter((c) => c.place);
 
+  const marking = useRef(false);
   const mark = async (m: Mark) => {
+    if (marking.current) return; // a double tap would skip the next card
+    marking.current = true;
     const s = nextReview({ ...card, resolved: false }, m, prefs.studyReviewMode, nowMs());
     // A card that has stuck comes back every two months instead of leaving.
     await saveCard({ ...card, reps: s.reps, ease: s.ease, intervalDays: s.resolved ? 60 : s.intervalDays, dueAt: s.resolved ? nowMs() + 60 * 86_400_000 : s.dueAt });
     setShown(false);
-    Speech.stop();
-    load();
+    void Speech.stop();
+    setCards(await getCards(courseId));
+    marking.current = false;
   };
 
   const add = async () => {
@@ -64,7 +108,7 @@ export default function CardsScreen() {
     try {
       const p = await suggestPicture(form.front, form.back, form.place || null);
       if (p) setForm({ ...form, picture: p });
-      else Alert.alert("Picture", "No model is available to suggest one. Make your own: the stranger, the better.");
+      else Alert.alert(tx("Picture"), tx("No model is available to suggest one. Make your own: the stranger, the better."));
     } finally {
       setBusy(false);
     }
@@ -74,55 +118,56 @@ export default function CardsScreen() {
 
   return (
     <GlassScreen>
-      <Stack.Screen options={{ title: code ? `${code} flashcards` : "Flashcards" }} />
+      <Stack.Screen options={{ title: code ? tx("{0} flashcards", code) : tx("Flashcards") }} />
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
         <View style={kit.chips}>
-          <Chip label={`Review (${due.length})`} selected={mode === "review"} onPress={() => setMode("review")} />
-          <Chip label={`Memory palace (${palace.length})`} selected={mode === "palace"} onPress={() => setMode("palace")} />
-          <Chip label={`All (${cards.length})`} selected={mode === "all"} onPress={() => setMode("all")} />
+          <Chip label={tx("Review ({0})", due.length)} selected={mode === "review"} onPress={() => setMode("review")} />
+          <Chip label={tx("Memory palace ({0})", palace.length)} selected={mode === "palace"} onPress={() => setMode("palace")} />
+          <Chip label={tx("All ({0})", cards.length)} selected={mode === "all"} onPress={() => setMode("all")} />
         </View>
 
         {mode === "review" &&
           (card ? (
             <>
-              <TouchableOpacity onPress={() => setShown((s) => !s)} accessibilityRole="button" accessibilityLabel={shown ? "Hide the answer" : "Show the answer"}>
+              <TouchableOpacity onPress={() => setShown((s) => !s)} accessibilityRole="button" accessibilityLabel={shown ? tx("Hide the answer") : tx("Show the answer")}>
                 <Card style={styles.flash}>
-                  <Text style={kit.fieldLabel}>{shown ? "Answer" : "Cue"}</Text>
+                  <Text style={kit.fieldLabel}>{shown ? tx("Answer") : tx("Cue")}</Text>
                   <Text style={styles.big}>{shown ? card.back : card.front}</Text>
-                  {shown && card.picture ? <Text style={kit.muted}>Picture: {card.picture}</Text> : null}
-                  {!shown && <Text style={kit.muted}>Say the answer, then tap to check.</Text>}
+                  {shown && card.topic ? <Text style={kit.muted}>{tx("From:")} {card.topic}</Text> : null}
+                  {shown && card.picture ? <Text style={kit.muted}>{tx("Picture:")} {card.picture}</Text> : null}
+                  {!shown && <Text style={kit.muted}>{tx("Say the answer, then tap to check.")}</Text>}
                 </Card>
               </TouchableOpacity>
-              <Button label="Read aloud" kind="quiet" icon="volume-high-outline" onPress={() => (Speech.stop(), Speech.speak(shown ? card.back : card.front))} />
+              <Button label={tx("Read aloud")} kind="quiet" icon="volume-high-outline" onPress={() => (Speech.stop(), Speech.speak(shown ? card.back : card.front))} />
               {shown && (
                 <View style={styles.row}>
-                  <Button label="Missed" kind="secondary" onPress={() => void mark("missed")} style={styles.flex} />
-                  <Button label="Partly" kind="secondary" onPress={() => void mark("partly")} style={styles.flex} />
-                  <Button label="Got it" onPress={() => void mark("got")} style={styles.flex} />
+                  <Button label={tx("Not yet")} kind="secondary" onPress={() => void mark("missed")} style={styles.flex} />
+                  <Button label={tx("Partly")} kind="secondary" onPress={() => void mark("partly")} style={styles.flex} />
+                  <Button label={tx("I knew it")} onPress={() => void mark("got")} style={styles.flex} />
                 </View>
               )}
-              <Text style={kit.muted}>{due.length - 1} more due after this one.</Text>
+              <Text style={kit.muted}>{due.length - 1} {tx("more due after this one.")}</Text>
             </>
           ) : (
-            <Text style={kit.muted}>{cards.length ? "Nothing due. Well done." : "No cards yet. Add some below, or make them from a note."}</Text>
+            <Text style={kit.muted}>{cards.length ? tx("Nothing due. Well done.") : tx("No cards yet. Make some from your files below, or write your own.")}</Text>
           ))}
 
         {mode === "palace" &&
           (p ? (
             <>
-              <Text style={kit.muted}>Walk your route in order. At each place, see the picture, then recall the answer.</Text>
+              <Text style={kit.muted}>{tx("Walk your route in order. At each place, see the picture, then recall the answer.")}</Text>
               <Card style={styles.flash}>
-                <Text style={kit.fieldLabel}>Stop {Math.min(palaceAt, palace.length - 1) + 1} of {palace.length}: {p.place}</Text>
+                <Text style={kit.fieldLabel}>{tx("Stop")} {Math.min(palaceAt, palace.length - 1) + 1} {tx("of")} {palace.length}: {p.place}</Text>
                 <Text style={styles.big}>{p.picture || p.front}</Text>
                 {shown && <Text style={styles.answer}>{p.front} — {p.back}</Text>}
               </Card>
               <View style={styles.row}>
-                <Button label="Back" kind="secondary" onPress={() => (setShown(false), setPalaceAt(Math.max(0, palaceAt - 1)))} style={styles.flex} />
-                <Button label={shown ? "Next place" : "Reveal"} onPress={() => (shown ? (setShown(false), setPalaceAt(Math.min(palace.length - 1, palaceAt + 1))) : setShown(true))} style={styles.flex} />
+                <Button label={tx("Back")} kind="secondary" onPress={() => (setShown(false), setPalaceAt(Math.max(0, palaceAt - 1)))} style={styles.flex} />
+                <Button label={shown ? tx("Next place") : tx("Reveal")} onPress={() => (shown ? (setShown(false), setPalaceAt(Math.min(palace.length - 1, palaceAt + 1))) : setShown(true))} style={styles.flex} />
               </View>
             </>
           ) : (
-            <Text style={kit.muted}>Give cards a place (a spot on a route you know well, like your front door, then the kitchen) to build a memory palace.</Text>
+            <Text style={kit.muted}>{tx("Give cards a place (a spot on a route you know well, like your front door, then the kitchen) to build a memory palace.")}</Text>
           ))}
 
         {mode === "all" &&
@@ -131,24 +176,61 @@ export default function CardsScreen() {
               <View style={styles.flex}>
                 <Text style={styles.text}>{c.front}</Text>
                 <Text style={kit.muted}>{c.back}</Text>
-                {c.place ? <Text style={kit.muted}>At {c.place}{c.picture ? `: ${c.picture}` : ""}</Text> : null}
+                {c.place ? <Text style={kit.muted}>{tx("At")} {c.place}{c.picture ? `: ${c.picture}` : ""}</Text> : null}
               </View>
-              <TouchableOpacity onPress={() => void deleteCard(c.id).then(load)} accessibilityRole="button" accessibilityLabel="Delete card" style={styles.icon}>
+              <TouchableOpacity onPress={() => void deleteCard(c.id).then(load)} accessibilityRole="button" accessibilityLabel={tx("Delete card")} style={styles.icon}>
                 <Ionicons name="trash-outline" size={20} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
           ))}
 
-        <SectionTitle>New card</SectionTitle>
+        <SectionTitle>{tx("Make cards from your files")}</SectionTitle>
+        {!files.length ? (
+          <Text style={kit.muted}>{tx("No file is ready yet. Add one on the course's Files tab; cards can also come from your notes.")}</Text>
+        ) : null}
+        {making ? (
+          <Card style={{ gap: spacing.sm }}>
+            <Text style={styles.text} accessibilityLiveRegion="polite">{tx("{0} of {1} cards made", making.made, making.of)}</Text>
+            <ProgressBar value={making.made / making.of} label={tx("Cards made")} />
+            <Text style={kit.muted}>{tx("Each one is saved as it is made. A phone model takes a while.")}</Text>
+            <Button label={tx("Stop")} kind="quiet" onPress={() => (token.current.cancelled = true)} />
+          </Card>
+        ) : (
+          <Card style={{ gap: spacing.sm }}>
+            <View style={kit.chips}>
+              {[5, 10, 20].map((n) => (
+                <Chip key={n} label={tx("{0} cards", n)} selected={deck.count === n} onPress={() => setDeck({ ...deck, count: n })} />
+              ))}
+            </View>
+            {files.length > 1 && (
+              <View style={kit.chips}>
+                <Chip label={tx("Whole course")} selected={!deck.documentId && !deck.topics.length} onPress={() => setDeck({ ...deck, documentId: null, topics: [] })} />
+                {files.map((f) => (
+                  <Chip key={f.id} label={f.filename} selected={deck.documentId === f.id} onPress={() => setDeck({ ...deck, documentId: f.id, topics: [] })} />
+                ))}
+              </View>
+            )}
+            {!!course?.topics.length && (
+              <View style={kit.chips}>
+                {course.topics.slice(0, 12).map((t) => (
+                  <Chip key={t} label={t} selected={deck.topics.includes(t)} onPress={() => setDeck({ ...deck, documentId: null, topics: deck.topics.includes(t) ? deck.topics.filter((x) => x !== t) : [...deck.topics, t] })} />
+                ))}
+              </View>
+            )}
+            <Button label={tx("Make cards")} icon="sparkles-outline" kind={adding || !card ? "primary" : "secondary"} onPress={() => void makeDeck()} />
+          </Card>
+        )}
+
+        <SectionTitle>{tx("Write a card")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
-          <TextInput value={form.front} onChangeText={(front) => setForm({ ...form, front })} placeholder="Cue or question" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Card front" />
-          <TextInput value={form.back} onChangeText={(back) => setForm({ ...form, back })} placeholder="Answer" placeholderTextColor={colors.textPlaceholder} style={kit.input} multiline accessibilityLabel="Card back" />
-          <TextInput value={form.place} onChangeText={(place) => setForm({ ...form, place })} placeholder="Place on your route (optional), e.g. front door" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Memory palace place" />
+          <TextInput value={form.front} onChangeText={(front) => setForm({ ...form, front })} placeholder={tx("Cue or question")} placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Card front")} />
+          <TextInput value={form.back} onChangeText={(back) => setForm({ ...form, back })} placeholder={tx("Answer")} placeholderTextColor={colors.textPlaceholder} style={kit.input} multiline accessibilityLabel={tx("Card back")} />
+          <TextInput value={form.place} onChangeText={(place) => setForm({ ...form, place })} placeholder={tx("Place on your route (optional), e.g. front door")} placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Memory palace place")} />
           <View style={styles.row}>
-            <TextInput value={form.picture} onChangeText={(picture) => setForm({ ...form, picture })} placeholder="Vivid picture (optional)" placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex]} multiline accessibilityLabel="Memory picture" />
-            {busy ? <ActivityIndicator color={colors.accent} /> : <Button label="Suggest" kind="quiet" onPress={() => void suggest()} disabled={!form.front.trim() || !form.back.trim()} />}
+            <TextInput value={form.picture} onChangeText={(picture) => setForm({ ...form, picture })} placeholder={tx("Vivid picture (optional)")} placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex]} multiline accessibilityLabel={tx("Memory picture")} />
+            {busy ? <ActivityIndicator color={colors.accent} /> : <Button label={tx("Suggest")} kind="quiet" onPress={() => void suggest()} disabled={!form.front.trim() || !form.back.trim()} />}
           </View>
-          <Button label="Add card" onPress={() => void add()} disabled={!form.front.trim() || !form.back.trim()} />
+          <Button label={tx("Add card")} onPress={() => void add()} disabled={!form.front.trim() || !form.back.trim()} />
         </Card>
       </ScrollView>
     </GlassScreen>
@@ -163,5 +245,5 @@ const styles = StyleSheet.create({
   answer: { ...typography.body, color: colors.accent, fontWeight: "600" },
   item: { flexDirection: "row", alignItems: "center", backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.md },
   text: { ...typography.headline, color: colors.textPrimary },
-  icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  icon: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
 });

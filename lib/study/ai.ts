@@ -2,16 +2,19 @@
 // questions from notes, a suggested mark, reading diagrams, and tidying a
 // timetable the rules could not read. Every answer is checked before use.
 
+import { crisisReply } from "../ai/decomposer";
 import { answers } from "../planner/weekly-ai";
 import { isLoaded } from "../llm/llm-engine";
 import { onlineSettings } from "../llm/remote-engine";
 import { prefs } from "../store/prefs";
 import { readImage } from "../llm/vision-engine";
+import { readText } from "../llm/read-text";
 import { parseTimetable, timetableMessages, type DraftEvent } from "./parse";
 import type { Mark } from "./types";
+import { tx } from "../ui/tr";
 
 export const NO_MODEL =
-  "No AI model is ready. In Settings, tap Download a Model, or set up Online model and API key.";
+  "No assistant model is ready. Add one in Settings > Assistant.";
 
 // True when a phone model is loaded or an online model is set up and allowed.
 export async function aiReady(): Promise<boolean> {
@@ -22,7 +25,7 @@ export async function aiReady(): Promise<boolean> {
 }
 
 async function needModel(): Promise<void> {
-  if (!(await aiReady())) throw new Error(NO_MODEL);
+  if (!(await aiReady())) throw new Error(tx(NO_MODEL));
 }
 
 // Study answers are format-checked, so small phone models (LFM2.5 1.2B, Qwen3
@@ -35,7 +38,7 @@ async function* studyAnswers(messages: Parameters<typeof answers>[0], options: {
 
 const strip = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 
-// Free text from the model for Study (summaries, chat). Throws NO_MODEL when no
+// Free text from the model for Study (summaries, chat). Throws tx(NO_MODEL) when no
 // model is ready, or an error when no answer was long enough to use.
 export async function studyWrite(
   system: string,
@@ -48,7 +51,7 @@ export async function studyWrite(
     const text = strip(a.text);
     if (text.length >= minChars) return { text, source: a.source };
   }
-  throw new Error("The model gave no usable answer. Try again, or try a larger model.");
+  throw new Error(tx("The model gave no usable answer. Try again, or try a larger model."));
 }
 
 // "Q: ... A: ..." pairs; small models keep this shape better than JSON.
@@ -80,7 +83,7 @@ export async function generateQuestions(input: { course: string; topic: string |
     const qs = parseQuestions(a.text);
     if (qs.length) return qs.slice(0, n);
   }
-  throw new Error("The model's answer could not be read as questions. Try again, or try a larger model.");
+  throw new Error(tx("The model's answer could not be read as questions. Try again, or try a larger model."));
 }
 
 // A suggested mark; the student has the final say.
@@ -109,11 +112,20 @@ export async function readDiagram(uri: string, context: { course: string; topic:
     `This is a diagram from a student's ${context.course} notes${context.topic ? ` on ${context.topic}` : ""}. ` +
     "Describe what it shows: its parts, labels and how they connect. Then say if anything looks wrong or missing" +
     (context.note.trim() ? `, compared with this note: ${context.note.slice(0, 1200)}` : ".");
-  return readImage(uri, prompt);
+  try {
+    return await readImage(uri, prompt);
+  } catch (e) {
+    // No model can describe it; its words are still worth having.
+    const text = await readText(uri).catch(() => "");
+    if (text) return { text, source: "phone" as const };
+    throw e;
+  }
 }
 
 // Text from a timetable photo, written as one line per class.
 export async function readTimetablePhoto(uri: string): Promise<string> {
+  const printed = await readText(uri).catch(() => "");
+  if (parseTimetable(printed).length) return printed;
   const r = await readImage(
     uri,
     "This is a university timetable. Write one line per class in this form: CODE | type | days | start-end | place. Days are three-letter names joined by commas; times are 24-hour HH:MM.",
@@ -132,6 +144,13 @@ export async function readTimetable(text: string): Promise<{ events: DraftEvent[
   return { events: [], source: "rules" };
 }
 
+// The fixed crisis reply when the student's last words call for it. Only their
+// own words are checked: course files may discuss these subjects.
+const lastSaid = (turns: { role: string; text: string }[]) => {
+  const last = turns[turns.length - 1];
+  return last?.role === "student" ? crisisReply(last.text) : null;
+};
+
 export interface TutorTurn {
   role: "tutor" | "student";
   text: string;
@@ -140,6 +159,8 @@ export interface TutorTurn {
 // The spoken walk-through of a note: one idea at a time, then a check
 // question; the student can interrupt with their own question by voice.
 export async function tutorReply(input: { course: string; title: string; note: string; turns: TutorTurn[] }): Promise<{ text: string; source: "phone" | "online" }> {
+  const crisis = lastSaid(input.turns);
+  if (crisis) return { text: crisis, source: "phone" };
   await needModel();
   const messages = [
     {
@@ -157,7 +178,7 @@ export async function tutorReply(input: { course: string; title: string; note: s
     const text = strip(a.text).replace(/[*#`_]/g, "");
     if (text.length > 10) return { text, source: a.source };
   }
-  throw new Error("The model gave no usable reply. Try again, or listen to the note read aloud instead.");
+  throw new Error(tx("The model gave no usable reply. Try again, or listen to the note read aloud instead."));
 }
 
 // Flashcards from a note, in the same Q/A form as practice questions.
@@ -175,7 +196,7 @@ export async function generateCards(input: { course: string; notes: string; coun
     const cards = parseQuestions(a.text).filter((q) => q.solution).map((q) => ({ front: q.question.slice(0, 300), back: q.solution!.slice(0, 600) }));
     if (cards.length) return cards.slice(0, n);
   }
-  throw new Error("The model's answer could not be read as cards. Try again, or try a larger model.");
+  throw new Error(tx("The model's answer could not be read as cards. Try again, or try a larger model."));
 }
 
 // A vivid, odd picture that ties the front of a card to its back, for the
@@ -239,12 +260,14 @@ export function citedIndexes(text: string, count: number): number[] {
 }
 
 export async function courseChat(input: Parameters<typeof courseChatMessages>[0]): Promise<{ text: string; cited: number[]; source: "phone" | "online" }> {
+  const crisis = lastSaid(input.turns);
+  if (crisis) return { text: crisis, cited: [], source: "phone" };
   await needModel();
   for await (const a of studyAnswers(courseChatMessages(input), { maxTokens: 500, temperature: 0.4 })) {
     const text = strip(a.text);
     if (text.length > 5) return { text, cited: citedIndexes(text, Math.min(4, input.sources.length)), source: a.source };
   }
-  throw new Error("The model gave no usable reply. Try again, or try a larger model.");
+  throw new Error(tx("The model gave no usable reply. Try again, or try a larger model."));
 }
 
 // --- Quizzes ---
@@ -314,6 +337,6 @@ export async function generateQuiz(input: {
     if (qs.length > best.length) best = qs;
     if (best.length * 2 >= input.count) break;
   }
-  if (!best.length) throw new Error("The model's answer could not be read as quiz questions. Try again, or try a larger model.");
+  if (!best.length) throw new Error(tx("The model's answer could not be read as quiz questions. Try again, or try a larger model."));
   return best.slice(0, input.count);
 }

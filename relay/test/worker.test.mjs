@@ -101,6 +101,17 @@ test("messages to the bot wait in the inbox and are deleted once fetched", async
   assert.deepEqual(second.messages, []);
 });
 
+test("with ?after= a message is kept until the phone says it handled it", async () => {
+  const auth = await linkedDevice();
+  await hook("/next");
+  const first = await (await call("/inbox?after=0", { auth })).json();
+  assert.equal(first.messages.length, 1);
+  const again = await (await call("/inbox?after=0", { auth })).json();
+  assert.deepEqual(again.messages, first.messages);
+  const done = await (await call(`/inbox?after=${first.messages[0].id}`, { auth })).json();
+  assert.equal(done.messages.length, 0);
+});
+
 test("a wrong secret, an unknown device or a fake webhook is refused", async () => {
   const auth = await linkedDevice();
   const [id] = auth.split(".");

@@ -7,6 +7,7 @@ import { Button, Card, Chip, SectionTitle, kit } from "../components/Kit";
 import { GlassScreen } from "../components/GlassSurface";
 import { prefs } from "../lib/store/prefs";
 import { chatCompletionsUrl, getOnlineKey, setOnlineKey, testOnline } from "../lib/llm/remote-engine";
+import { tx } from "../lib/ui/tr";
 import { colors, spacing } from "../lib/theme";
 
 // Starting points only; the user can type any OpenAI-compatible address.
@@ -50,7 +51,7 @@ export default function OnlineAiScreen() {
       setHasKey(true);
       setKey("");
     }
-    setStatus({ ok: true, message: "Saved." });
+    setStatus({ ok: true, message: tx("Saved.") });
   };
 
   const test = async () => {
@@ -66,30 +67,30 @@ export default function OnlineAiScreen() {
     setHasKey(false);
     prefs.onlineMode = "off";
     setMode("off");
-    setStatus({ ok: true, message: "Key removed and online model turned off." });
+    setStatus({ ok: true, message: tx("Key removed and online model turned off.") });
   };
 
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.md }]} keyboardShouldPersistTaps="handled">
         <Text style={kit.sub}>
-          Optional. Use your own API key for better answers to questions. Your questions are sent to the provider you choose, and the provider bills you. Alarms, reminders, texts and tasks never go online.
+          {tx("Optional. Use your own API key for better answers to questions. Your questions are sent to the provider you choose, and the provider bills you. Alarms, reminders, texts and tasks never go online.")}
         </Text>
 
-        <SectionTitle>When to use it</SectionTitle>
+        <SectionTitle>{tx("When to use it")}</SectionTitle>
         <View style={kit.chips}>
-          {MODES.map((m) => <Chip key={m.key} label={m.label} selected={mode === m.key} onPress={() => setMode(m.key)} />)}
+          {MODES.map((m) => <Chip key={m.key} label={tx(m.label)} selected={mode === m.key} onPress={() => setMode(m.key)} />)}
         </View>
-        <Text style={kit.muted}>{MODES.find((m) => m.key === mode)?.about}</Text>
+        <Text style={kit.muted}>{tx(MODES.find((m) => m.key === mode)?.about ?? "")}</Text>
 
-        <SectionTitle>Provider</SectionTitle>
+        <SectionTitle>{tx("Provider")}</SectionTitle>
         <View style={kit.chips}>
           {PROVIDERS.map((p) => (
-            <Chip key={p.label} label={p.label} selected={baseUrl === p.url} onPress={() => { setBaseUrl(p.url); setModel(p.model); }} />
+            <Chip key={p.label} label={tx(p.label)} selected={baseUrl === p.url} onPress={() => { setBaseUrl(p.url); setModel(p.model); }} />
           ))}
         </View>
         <Card style={{ gap: spacing.sm }}>
-          <Text style={kit.muted}>Address (OpenAI-compatible, https)</Text>
+          <Text style={kit.muted}>{tx("Address (OpenAI-compatible, https)")}</Text>
           <TextInput
             value={baseUrl}
             onChangeText={setBaseUrl}
@@ -99,43 +100,43 @@ export default function OnlineAiScreen() {
             placeholder="https://api.example.com/v1"
             placeholderTextColor={colors.textPlaceholder}
             style={kit.input}
-            accessibilityLabel="API address"
+            accessibilityLabel={tx("API address")}
           />
-          {!urlOk && <Text style={{ color: colors.error }}>Use https, or http only for a computer on your home network.</Text>}
-          <Text style={kit.muted}>Model name</Text>
+          {!urlOk && <Text style={{ color: colors.error }}>{tx("Use https, or http only for a computer on your home network.")}</Text>}
+          <Text style={kit.muted}>{tx("Model name")}</Text>
           <TextInput
             value={model}
             onChangeText={setModel}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="e.g. llama-3.1-8b-instant"
+            placeholder={tx("e.g. llama-3.1-8b-instant")}
             placeholderTextColor={colors.textPlaceholder}
             style={kit.input}
-            accessibilityLabel="Model name"
+            accessibilityLabel={tx("Model name")}
           />
-          <Text style={kit.muted}>API key {hasKey ? "(saved in secure storage)" : ""}</Text>
+          <Text style={kit.muted}>{tx("API key")} {hasKey ? tx("(saved in secure storage)") : ""}</Text>
           <TextInput
             value={key}
             onChangeText={setKey}
             autoCapitalize="none"
             autoCorrect={false}
             secureTextEntry
-            placeholder={hasKey ? "Leave empty to keep the saved key" : "Paste your API key"}
+            placeholder={hasKey ? tx("Leave empty to keep the saved key") : tx("Paste your API key")}
             placeholderTextColor={colors.textPlaceholder}
             style={kit.input}
-            accessibilityLabel="API key"
+            accessibilityLabel={tx("API key")}
           />
           <View style={kit.switchRow}>
-            <Text style={kit.switchLabel}>Also send my memories with questions about me</Text>
-            <Switch value={sendMemories} onValueChange={setSendMemories} trackColor={{ true: colors.accent, false: colors.border }} accessibilityLabel="Send memories online" />
+            <Text style={kit.switchLabel}>{tx("Also send my memories with questions about me")}</Text>
+            <Switch value={sendMemories} onValueChange={setSendMemories} trackColor={{ true: colors.accent, false: colors.border }} accessibilityLabel={tx("Send memories online")} />
           </View>
         </Card>
 
-        <Button label="Save" onPress={save} disabled={!urlOk} />
-        <Button label="Test connection" kind="secondary" onPress={test} disabled={testing || !urlOk || !baseUrl.trim() || !model.trim()} />
+        <Button label={tx("Save")} onPress={save} disabled={!urlOk} />
+        <Button label={tx("Test connection")} kind="secondary" onPress={test} disabled={testing || !urlOk || !baseUrl.trim() || !model.trim()} />
         {testing && <ActivityIndicator color={colors.accent} />}
         {status && <Text style={{ color: status.ok ? colors.success : colors.error }} accessibilityLiveRegion="polite">{status.message}</Text>}
-        {hasKey && <Button label="Remove key" kind="danger" onPress={removeKey} />}
+        {hasKey && <Button label={tx("Remove key")} kind="danger" onPress={removeKey} />}
       </ScrollView>
     </GlassScreen>
   );

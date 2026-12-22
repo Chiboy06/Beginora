@@ -3,6 +3,7 @@ import { Alert, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { cancelLocalReminder, listReminders } from "../lib/native/reminders";
+import { tx } from "../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../lib/theme";
 
 const when = (at: number) =>
@@ -21,14 +22,14 @@ export function RemindersList() {
   }, [refresh]);
 
   const cancel = (id: string, text: string) => {
-    Alert.alert("Cancel this reminder?", text, [
-      { text: "Keep", style: "cancel" },
+    Alert.alert(tx("Cancel this reminder?"), text, [
+      { text: tx("Keep"), style: "cancel" },
       {
-        text: "Cancel reminder",
+        text: tx("Cancel reminder"),
         style: "destructive",
         onPress: () => {
           void cancelLocalReminder(id).then((ok) => {
-            if (!ok) Alert.alert("Not cancelled", "Android did not cancel this reminder. Try again.");
+            if (!ok) Alert.alert(tx("Not cancelled"), tx("Android did not cancel this reminder. Try again."));
             refresh();
           });
         },
@@ -40,7 +41,7 @@ export function RemindersList() {
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.heading}>Reminders</Text>
+      <Text style={styles.heading}>{tx("Reminders")}</Text>
       {lists.upcoming.map((r) => (
         <View key={r.id} style={styles.row}>
           <Ionicons name="alarm-outline" size={20} color={colors.accent} />
@@ -52,13 +53,13 @@ export function RemindersList() {
             onPress={() => cancel(r.id, r.text)}
             style={styles.cancel}
             accessibilityRole="button"
-            accessibilityLabel={`Cancel reminder: ${r.text}`}
+            accessibilityLabel={tx("Cancel reminder: {0}", r.text)}
           >
-            <Text style={styles.cancelText}>Cancel</Text>
+            <Text style={styles.cancelText}>{tx("Cancel")}</Text>
           </TouchableOpacity>
         </View>
       ))}
-      {lists.past.length > 0 && <Text style={styles.subheading}>Past</Text>}
+      {lists.past.length > 0 && <Text style={styles.subheading}>{tx("Past")}</Text>}
       {lists.past.map((r) => (
         <View key={r.id} style={[styles.row, styles.pastRow]}>
           <Ionicons name="checkmark-circle-outline" size={20} color={colors.textMuted} />

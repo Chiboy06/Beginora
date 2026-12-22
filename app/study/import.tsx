@@ -16,6 +16,7 @@ import { makeEvent, newCourse, saveEvents } from "../../lib/study/db";
 import { askForStudyAlerts, refreshStudyAlerts } from "../../lib/study/alerts";
 import type { DraftEvent } from "../../lib/study/parse";
 import { CATEGORY_LABELS, WEEKDAYS } from "../../lib/study/types";
+import { tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,12 +32,12 @@ export default function ImportScreen() {
 
   const read = async (input = text) => {
     if (!input.trim()) return;
-    setBusy("Reading the timetable…");
+    setBusy(tx("Reading the timetable…"));
     try {
       const r = await readTimetable(input);
       setDrafts(r.events);
-      setSource(r.source === "rules" ? "" : `Read with the ${r.source} model. Check each line.`);
-      if (!r.events.length) Alert.alert("No classes found", "Try one class per line, for example: CSC201 lecture Mon and Thu 8:30 to 11 in LT2.");
+      setSource(r.source === "rules" ? "" : tx("Read with the {0} model. Check each line.", r.source));
+      if (!r.events.length) Alert.alert(tx("No classes found"), tx("Try one class per line, for example: CSC201 lecture Mon and Thu 8:30 to 11 in LT2."));
     } finally {
       setBusy(null);
     }
@@ -53,7 +54,7 @@ export default function ImportScreen() {
     const pick = await DocumentPicker.getDocumentAsync({ type: "application/pdf", copyToCacheDirectory: true });
     if (pick.canceled || !pick.assets?.[0]) return;
     const a = pick.assets[0];
-    setBusy("Reading the PDF…");
+    setBusy(tx("Reading the PDF…"));
     try {
       const t = await parseDocument(a.uri, a.name ?? "timetable.pdf", a.mimeType);
       setText(t.slice(0, 8000));
@@ -67,18 +68,18 @@ export default function ImportScreen() {
 
   const photo = async (camera: boolean) => {
     const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return Alert.alert("Permission", camera ? "Camera access is off for Beginora." : "Photo access is off for Beginora.");
+    if (!perm.granted) return Alert.alert(tx("Permission"), camera ? tx("Camera access is off for Beginora.") : tx("Photo access is off for Beginora."));
     const pick = camera
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 })
       : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.8 });
     if (pick.canceled || !pick.assets?.[0]) return;
-    setBusy("Reading the photo. On the phone this can take a minute…");
+    setBusy(tx("Reading the photo. On the phone this can take a minute…"));
     try {
       const t = await readTimetablePhoto(pick.assets[0].uri);
       setText(t);
       await read(t);
     } catch (e) {
-      Alert.alert("Photo", e instanceof Error ? e.message : String(e));
+      Alert.alert(tx("Photo"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -86,8 +87,8 @@ export default function ImportScreen() {
 
   const save = async () => {
     if (!drafts?.length) return;
-    if (until && !DATE.test(until)) return Alert.alert("Semester end", "Use the form 2027-03-31, or leave it empty.");
-    setBusy("Saving…");
+    if (until && !DATE.test(until)) return Alert.alert(tx("Semester end"), tx("Use the form 2027-03-31, or leave it empty."));
+    setBusy(tx("Saving…"));
     try {
       const events = [];
       for (const d of drafts) {
@@ -107,16 +108,16 @@ export default function ImportScreen() {
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
         <Card style={{ gap: spacing.sm }}>
-          <Text style={kit.muted}>Say or type your classes, for example: “CSC201 lecture, Mondays and Thursdays 8:30 to 11, LT2, remind me 30 minutes before”.</Text>
+          <Text style={kit.muted}>{tx("Say or type your classes, for example: “CSC201 lecture, Mondays and Thursdays 8:30 to 11, LT2, remind me 30 minutes before”.")}</Text>
           <View style={styles.row}>
-            <TextInput value={text} onChangeText={setText} placeholder={"CSC201 lecture Mon Thu 8:30-11 LT2\nMTH101 tutorial Wed 2-4pm"} placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex, { minHeight: 120, textAlignVertical: "top" }]} multiline accessibilityLabel="Timetable" />
+            <TextInput value={text} onChangeText={setText} placeholder={"CSC201 lecture Mon Thu 8:30-11 LT2\nMTH101 tutorial Wed 2-4pm"} placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex, { minHeight: 120, textAlignVertical: "top" }]} multiline accessibilityLabel={tx("Timetable")} />
             <VoiceButton onTranscript={(t) => setText((p) => (p ? `${p}\n${t}` : t))} />
           </View>
-          <Button label="Read timetable" onPress={() => void read()} disabled={!text.trim() || !!busy} />
+          <Button label={tx("Read timetable")} onPress={() => void read()} disabled={!text.trim() || !!busy} />
           <View style={styles.row}>
             <Button label="PDF" kind="secondary" icon="document-outline" onPress={() => void pdf()} disabled={!!busy} style={styles.flex} />
-            <Button label="Photo" kind="secondary" icon="images-outline" onPress={() => void photo(false)} disabled={!!busy} style={styles.flex} />
-            <Button label="Camera" kind="secondary" icon="camera-outline" onPress={() => void photo(true)} disabled={!!busy} style={styles.flex} />
+            <Button label={tx("Photo")} kind="secondary" icon="images-outline" onPress={() => void photo(false)} disabled={!!busy} style={styles.flex} />
+            <Button label={tx("Camera")} kind="secondary" icon="camera-outline" onPress={() => void photo(true)} disabled={!!busy} style={styles.flex} />
           </View>
         </Card>
         {busy && (
@@ -128,7 +129,7 @@ export default function ImportScreen() {
 
         {drafts && drafts.length > 0 && (
           <>
-            <SectionTitle>{`Found ${drafts.length} — check before saving`}</SectionTitle>
+            <SectionTitle>{tx("Found {0} — check before saving", drafts.length)}</SectionTitle>
             {source ? <Text style={kit.muted}>{source}</Text> : null}
             {drafts.map((d, i) => (
               <View key={i} style={styles.draft}>
@@ -137,19 +138,19 @@ export default function ImportScreen() {
                   {d.rules.map((r, j) => (
                     <Text key={j} style={styles.text}>{r.days.map((x) => WEEKDAYS[x]).join(", ")} · {r.start}–{r.end}</Text>
                   ))}
-                  <Text style={kit.muted}>{[CATEGORY_LABELS[d.category], d.location, d.alerts.length ? `alerts ${d.alerts.join(", ")} min before` : "no alerts"].filter(Boolean).join(" · ")}</Text>
+                  <Text style={kit.muted}>{[CATEGORY_LABELS[d.category], d.location, d.alerts.length ? tx("alerts {0} min before", d.alerts.join(", ")) : tx("no alerts")].filter(Boolean).join(" · ")}</Text>
                 </View>
-                <TouchableOpacity onPress={() => setDrafts(drafts.filter((_, j) => j !== i))} accessibilityRole="button" accessibilityLabel={`Remove ${d.title}`} style={styles.icon}>
+                <TouchableOpacity onPress={() => setDrafts(drafts.filter((_, j) => j !== i))} accessibilityRole="button" accessibilityLabel={tx("Remove {0}", d.title)} style={styles.icon}>
                   <Ionicons name="close-circle-outline" size={24} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
             ))}
             <Card style={{ gap: spacing.sm }}>
-              <Text style={kit.fieldLabel}>Semester ends (optional)</Text>
-              <TextInput value={until} onChangeText={setUntil} placeholder="2027-03-31" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Last day of the semester" />
-              <Text style={kit.muted}>Courses are made from the codes. You can change any class after saving.</Text>
+              <Text style={kit.fieldLabel}>{tx("Semester ends (optional)")}</Text>
+              <TextInput value={until} onChangeText={setUntil} placeholder="2027-03-31" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Last day of the semester")} />
+              <Text style={kit.muted}>{tx("Courses are made from the codes. You can change any class after saving.")}</Text>
             </Card>
-            <Button label={`Save ${drafts.length} class${drafts.length === 1 ? "" : "es"}`} onPress={() => void save()} disabled={!!busy} />
+            <Button label={tx("Save {0} class{1}", drafts.length, drafts.length === 1 ? "" : "es")} onPress={() => void save()} disabled={!!busy} />
           </>
         )}
       </ScrollView>

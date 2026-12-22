@@ -522,6 +522,8 @@ async function continueDownload(
   // The file's own metadata beats the name-based guess made before download.
   const role = guessRole(outcome.filePath!, valid.info?.["general.architecture"]);
   if (role !== job.role) await setModelRole(id, role);
+  // Files added before there was a search model get indexed now.
+  if (role === "embedding") void import("../documents/importer").then((m) => m.runImports()).catch(() => {});
   set((s) => {
     const progress = { ...s.progress };
     delete progress[id];

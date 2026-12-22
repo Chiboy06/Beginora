@@ -8,14 +8,15 @@ import {
 } from "react-native";
 import { BlurTargetView, BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import { colors, isDark } from "../lib/theme";
+import Svg, { Ellipse, G } from "react-native-svg";
+import { colors, gradients, isDark } from "../lib/theme";
 import { useKeyboardHeight } from "../lib/ui/use-keyboard-height";
 
 type ViewInstance = ComponentRef<typeof View>;
 
 const BlurTargetContext = createContext<RefObject<ViewInstance | null> | null>(null);
 
-/** Warm atmospheric backdrop; intentionally decorative and never carries information. */
+/** Still water with rings; intentionally decorative and never carries information. */
 export function GlassScreen({
   children,
   style,
@@ -38,14 +39,13 @@ export function GlassScreen({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <LinearGradient
-          colors={[colors.gradientTop, colors.bg, colors.gradientBottom]}
-          locations={[0, 0.45, 1]}
-          style={styles.backdrop}
-        >
-          <View style={styles.glowSage} />
-          <View style={styles.glowPearl} />
-          <View style={styles.glowAmber} />
+        <LinearGradient colors={gradients.screen} locations={[0, 0.34, 1]} start={{ x: 0.4, y: 0 }} end={{ x: 0.6, y: 1 }} style={styles.backdrop}>
+          <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
+            <G fill="none" stroke={colors.ring} strokeWidth={1.5}>
+              {[0, 1, 2, 3, 4, 5].map((i) => <Ellipse key={i} cx={310} cy={140} rx={60 + i * 66} ry={22 + i * 26} />)}
+              {[0, 1, 2, 3, 4].map((i) => <Ellipse key={`b${i}`} cx={50} cy={704} rx={54 + i * 60} ry={20 + i * 24} />)}
+            </G>
+          </Svg>
         </LinearGradient>
       </BlurTargetView>
       <BlurTargetContext.Provider value={targetRef}>{children}</BlurTargetContext.Provider>
@@ -91,33 +91,6 @@ export function GlassSurface({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   backdrop: { flex: 1, overflow: "hidden" },
-  glowSage: {
-    position: "absolute",
-    top: -95,
-    right: -65,
-    width: 270,
-    height: 270,
-    borderRadius: 135,
-    backgroundColor: "rgba(138, 180, 158, 0.25)",
-  },
-  glowPearl: {
-    position: "absolute",
-    top: "35%",
-    left: -125,
-    width: 250,
-    height: 250,
-    borderRadius: 125,
-    backgroundColor: colors.glassStrong,
-  },
-  glowAmber: {
-    position: "absolute",
-    right: -80,
-    bottom: -105,
-    width: 250,
-    height: 250,
-    borderRadius: 125,
-    backgroundColor: "rgba(224, 198, 150, 0.20)",
-  },
   clip: {
     overflow: "hidden",
     borderRadius: 24,

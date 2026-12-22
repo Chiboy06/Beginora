@@ -1,4 +1,4 @@
-import { isDrift, summarizeUsage, type AppEvent } from "../usage-signals";
+import { feedMinutes, isDrift, summarizeUsage, type AppEvent } from "../usage-signals";
 
 const MIN = 60 * 1000;
 const NOW = 1_000 * MIN;
@@ -67,4 +67,10 @@ describe("screenTime", () => {
   test("unknown packages show their last part", () => {
     expect(appName("com.example.studyplanner")).toBe("Studyplanner");
   });
+});
+
+test("feed minutes count only feed apps, only between the two times", () => {
+  const events = [on(TIKTOK, 60), off(TIKTOK, 40), on(NOTES, 40), off(NOTES, 30), on(TIKTOK, 10)];
+  expect(feedMinutes(events, NOW - 50 * MIN, NOW)).toBe(20);
+  expect(feedMinutes(events, NOW - 35 * MIN, NOW - 15 * MIN)).toBe(0);
 });

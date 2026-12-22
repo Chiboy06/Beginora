@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { GlassScreen, GlassSurface } from "../components/GlassSurface";
 import { openEmailDraft, validateEmailDraft } from "../lib/connectors/email-connector";
+import { tx } from "../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../lib/theme";
 
 export default function EmailDraftScreen() {
@@ -35,13 +36,13 @@ export default function EmailDraftScreen() {
   return (
     <GlassScreen>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.eyebrow}>A private handoff</Text>
-        <Text style={styles.heading}>Draft an email</Text>
+        <Text style={styles.eyebrow}>{tx("A private handoff")}</Text>
+        <Text style={styles.heading}>{tx("Draft an email")}</Text>
         <Text style={styles.intro}>
-          Beginora prepares an editable draft in your email app. Nothing is sent until you review and press Send there.
+          {tx("Beginora prepares an editable draft in your email app. Nothing is sent until you review and press Send there.")}
         </Text>
         <GlassSurface style={styles.form}>
-          <Text style={styles.label}>To (optional)</Text>
+          <Text style={styles.label}>{tx("To (optional)")}</Text>
           <TextInput
             style={styles.input}
             value={recipients}
@@ -51,29 +52,29 @@ export default function EmailDraftScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
-            accessibilityLabel="Email recipient, optional"
+            accessibilityLabel={tx("Email recipient, optional")}
           />
-          <Text style={styles.label}>Subject</Text>
+          <Text style={styles.label}>{tx("Subject")}</Text>
           <TextInput
             style={styles.input}
             value={subject}
             onChangeText={setSubject}
-            placeholder="What is this email about?"
+            placeholder={tx("What is this email about?")}
             placeholderTextColor={colors.textMuted}
             maxLength={200}
-            accessibilityLabel="Email subject"
+            accessibilityLabel={tx("Email subject")}
           />
-          <Text style={styles.label}>Message</Text>
+          <Text style={styles.label}>{tx("Message")}</Text>
           <TextInput
             style={[styles.input, styles.messageInput]}
             value={body}
             onChangeText={setBody}
-            placeholder="Write a few words to get started…"
+            placeholder={tx("Write a few words to get started…")}
             placeholderTextColor={colors.textMuted}
             multiline
             textAlignVertical="top"
             maxLength={12000}
-            accessibilityLabel="Email message"
+            accessibilityLabel={tx("Email message")}
           />
           {!!message && <Text style={styles.message}>{message}</Text>}
           <TouchableOpacity
@@ -81,16 +82,16 @@ export default function EmailDraftScreen() {
             onPress={openComposer}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Open email app with this editable draft"
+            accessibilityLabel={tx("Open email app with this editable draft")}
           >
-            <Text style={styles.primaryText}>{busy ? "Opening your email app…" : "Review in email app"}</Text>
+            <Text style={styles.primaryText}>{busy ? tx("Opening your email app…") : tx("Review in email app")}</Text>
           </TouchableOpacity>
         </GlassSurface>
         <View style={styles.handoffNote}>
-          <Text style={styles.noteText}>Recipients and message text are not saved in Beginora. Your mail provider may sync them after you send.</Text>
+          <Text style={styles.noteText}>{tx("Recipients and message text are not saved in Beginora. Your mail provider may sync them after you send.")}</Text>
         </View>
         <TouchableOpacity style={styles.cancelButton} onPress={() => router.back()} accessibilityRole="button">
-          <Text style={styles.cancelText}>Cancel</Text>
+          <Text style={styles.cancelText}>{tx("Cancel")}</Text>
         </TouchableOpacity>
       </ScrollView>
     </GlassScreen>

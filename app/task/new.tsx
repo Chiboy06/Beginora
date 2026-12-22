@@ -15,6 +15,7 @@ import { useTaskStore } from "../../lib/store/task-store";
 import { decompose } from "../../lib/ai/decomposer";
 import { GlassScreen, GlassSurface } from "../../components/GlassSurface";
 import { colors, radii, spacing, typography } from "../../lib/theme";
+import { tx } from "../../lib/ui/tr";
 import { ScheduleFields, type Schedule } from "../../components/Kit";
 
 export default function NewTaskScreen() {
@@ -48,7 +49,7 @@ export default function NewTaskScreen() {
       }
       router.replace(`/task/${task.id}`);
     } catch {
-      setError("I couldn’t save that task just now. Please try again.");
+      setError(tx("I couldn’t save that task just now. Please try again."));
       setLoading(false);
     }
   };
@@ -69,7 +70,7 @@ export default function NewTaskScreen() {
       });
       router.back();
     } catch {
-      setError("I couldn’t save that task just now. Please try again.");
+      setError(tx("I couldn’t save that task just now. Please try again."));
       setLoading(false);
     }
   };
@@ -85,15 +86,15 @@ export default function NewTaskScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.heading}>What feels hard to start?</Text>
+          <Text style={styles.heading}>{tx("What feels hard to start?")}</Text>
           <Text style={styles.subheading}>
-            Describe it in your own words. You can keep it simple; Beginora will find one small first step.
+            {tx("Describe it in your own words. You can keep it simple; Beginora will find one small first step.")}
           </Text>
 
           <GlassSurface style={styles.formCard}>
             <TextInput
               style={styles.titleInput}
-              placeholder="e.g. Write my project proposal"
+              placeholder={tx("e.g. Write my project proposal")}
               placeholderTextColor={colors.textPlaceholder}
               value={title}
               onChangeText={setTitle}
@@ -101,25 +102,25 @@ export default function NewTaskScreen() {
               onSubmitEditing={() => contextRef.current?.focus()}
               autoFocus={!params.title}
               maxLength={200}
-              accessibilityLabel="Task title"
+              accessibilityLabel={tx("Task title")}
             />
 
-            <Text style={styles.contextLabel}>Anything that makes it feel hard? (optional)</Text>
+            <Text style={styles.contextLabel}>{tx("Anything that makes it feel hard? (optional)")}</Text>
             <TextInput
               ref={contextRef}
               style={styles.contextInput}
-              placeholder="e.g. I don’t know where to start"
+              placeholder={tx("e.g. I don’t know where to start")}
               placeholderTextColor={colors.textPlaceholder}
               value={context}
               onChangeText={setContext}
               multiline
               maxLength={500}
-              accessibilityLabel="Additional context"
+              accessibilityLabel={tx("Additional context")}
             />
           </GlassSurface>
 
           <GlassSurface style={styles.formCard}>
-            <Text style={styles.contextLabel}>When (optional)</Text>
+            <Text style={styles.contextLabel}>{tx("When (optional)")}</Text>
             <ScheduleFields value={schedule} onChange={setSchedule} />
           </GlassSurface>
 
@@ -131,15 +132,15 @@ export default function NewTaskScreen() {
           disabled={!canSubmit}
           activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel="Break this task into a first action"
+          accessibilityLabel={tx("Break this task into a first action")}
         >
           {loading ? (
             <View style={styles.loadingRow}>
               <ActivityIndicator color={colors.onAccent} />
-              <Text style={styles.btnText}>Finding one small step…</Text>
+              <Text style={styles.btnText}>{tx("Finding one small step…")}</Text>
             </View>
           ) : (
-            <Text style={styles.btnText}>Make it smaller</Text>
+            <Text style={styles.btnText}>{tx("Make it smaller")}</Text>
           )}
         </TouchableOpacity>
 
@@ -149,7 +150,7 @@ export default function NewTaskScreen() {
           disabled={!canSubmit}
           accessibilityRole="button"
         >
-          <Text style={styles.saveText}>Just save it</Text>
+          <Text style={styles.saveText}>{tx("Just save it")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -158,11 +159,11 @@ export default function NewTaskScreen() {
           disabled={loading}
           accessibilityRole="button"
         >
-          <Text style={styles.cancelText}>Cancel</Text>
+          <Text style={styles.cancelText}>{tx("Cancel")}</Text>
         </TouchableOpacity>
 
         <Text style={styles.hint}>
-          The basic task flow works offline. If a local model is available, it can help shape the plan.
+          {tx("The basic task flow works offline. If a local model is available, it can help shape the plan.")}
         </Text>
         </ScrollView>
       </KeyboardAvoidingView>

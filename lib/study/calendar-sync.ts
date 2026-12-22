@@ -181,12 +181,21 @@ export function syncCalendar(): Promise<number> {
 
       let changed = 0;
       for (const w of wanted) {
+        if (prefs.studyCalendarId !== calendarId) break; // changed or stopped meanwhile
         const link = links.get(w.key);
         const hash = hashOf(w);
         if (link?.removed_by_user) continue;
         if (link) {
-          const still = await Calendar.getEventAsync(link.event_id).catch(() => null);
-          if (!still) {
+          let deleted = false;
+          try {
+            deleted = !(await Calendar.getEventAsync(link.event_id));
+          } catch (e) {
+            // Only "not found" means the student deleted it; try again later on
+            // any other error.
+            if ((e as { code?: string }).code !== "E_EVENT_NOT_FOUND") continue;
+            deleted = true;
+          }
+          if (deleted) {
             // Deleted by the student in their calendar: respect that.
             await d.runAsync("UPDATE calendar_links SET removed_by_user = 1 WHERE key = ?", w.key);
             continue;
@@ -219,10 +228,14 @@ export function syncCalendar(): Promise<number> {
   return running;
 }
 
+// Waits for a sync already running, so stop and change never race it.
+const settle = () => (running ?? Promise.resolve(0)).catch(() => 0);
+
 // Links Beginora to a calendar and fills it. Old links are dropped first: after
 // a restore they point at another phone's events. Events already in this
 // calendar are found again by their marker, so nothing is duplicated.
 export async function startCalendarSync(id: string): Promise<number> {
+  await settle();
   await (await getDatabase()).runAsync("DELETE FROM calendar_links");
   prefs.studyCalendarId = id;
   return syncCalendar();
@@ -236,6 +249,7 @@ export function markImported(ids: string[]): void {
 // Turning sync off removes every event Beginora wrote, and only those.
 export async function stopCalendarSync(): Promise<void> {
   prefs.studyCalendarId = null;
+  await settle();
   const d = await getDatabase();
   for (const l of await d.getAllAsync<Link>("SELECT * FROM calendar_links")) {
     if (!l.removed_by_user) await Calendar.deleteEventAsync(l.event_id, { futureEvents: true }).catch(() => {});

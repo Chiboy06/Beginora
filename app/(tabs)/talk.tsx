@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useLayoutEffect } from "react";
+import React, { useRef, useEffect } from "react";
 import {
   View,
   FlatList,
@@ -9,10 +9,9 @@ import {
   Platform,
   Linking,
   Pressable,
-  TextInput,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter, useNavigation } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useChatStore } from "../../lib/store/chat-store";
 import { ChatBubble, StreamingBubble } from "../../components/ChatBubble";
 import { ChatInput } from "../../components/ChatInput";
@@ -20,7 +19,12 @@ import type { ChatInputHandle } from "../../components/ChatInput";
 import { FlameIndicator } from "../../components/FlameIndicator";
 import { NoticeBanner } from "../../components/NoticeBanner";
 import { GlassScreen } from "../../components/GlassSurface";
-import { colors, spacing, typography, radii, shadow } from "../../lib/theme";
+import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Chip, Press, RoundButton, TopBar, kit } from "../../components/Kit";
+import { Breathe } from "../../components/Water";
+import { tr } from "../../lib/ui/tr";
+import { colors, gradients, spacing, typography, radii, shadow } from "../../lib/theme";
 import type { Message } from "../../lib/orchestrator/types";
 import { prefs } from "../../lib/store/prefs";
 import { useHandsFree } from "../../lib/voice/use-hands-free";
@@ -28,18 +32,6 @@ import { interpretVoice } from "../../lib/voice/hands-free";
 import { VoiceOrb } from "../../components/VoiceOrb";
 import { useKeyboardHeight } from "../../lib/ui/use-keyboard-height";
 import { useTabBarSpace } from "../../lib/ui/tab-bar";
-
-// Tapping a chip fills the message box; the user edits names and times before sending.
-const PROMPT_CHIPS = [
-  "I need to start my report",
-  "Help me break down a big task",
-  "I keep putting off something",
-  "Set an alarm for 7:00 tomorrow",
-  "Remind me at 18:00 to start my essay",
-  "Text Mum that I'm running late",
-  "Text Mum at 18:00 that I'm on my way",
-  "Save a note: buy bread and call Ada",
-];
 
 const StreamingFooter = React.memo(function StreamingFooter({
   isGenerating,
@@ -53,146 +45,25 @@ const StreamingFooter = React.memo(function StreamingFooter({
   return <StreamingBubble text={streamingText} />;
 });
 
-function timeGreeting(hour: number): string {
-  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-}
-
-// Asks once what to call the user; saved locally and used in greetings and chat.
-function NamePrompt({ onSaved }: { onSaved: (name: string) => void }) {
-  const [draft, setDraft] = useState("");
-  const save = () => {
-    prefs.userName = draft;
-    onSaved(prefs.userName);
-  };
+function EmptyState({ onTalk, onExample }: { onTalk: () => void; onExample: (text: string) => void }) {
+  const examples = [
+    tr("I need to start my report", "Devo iniziare la mia relazione"),
+    tr("Remind me at 18:00 to call Ada", "Ricordami alle 18:00 di chiamare Ada"),
+  ];
   return (
-    <View style={es.nameRow}>
-      <TextInput
-        style={es.nameInput}
-        value={draft}
-        onChangeText={setDraft}
-        placeholder="What should I call you?"
-        placeholderTextColor={colors.textPlaceholder}
-        returnKeyType="done"
-        onSubmitEditing={save}
-        maxLength={40}
-        accessibilityLabel="Your name"
-      />
-      <Pressable
-        style={({ pressed }) => [es.nameSave, pressed && es.chipPressed]}
-        onPress={save}
-        disabled={!draft.trim()}
-        accessibilityRole="button"
-        accessibilityLabel="Save name"
-      >
-        <Text style={es.nameSaveText}>Save</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function EmptyState({
-  userName,
-  onNameSaved,
-  onChipPress,
-  onTaskPress,
-  onCalendarPress,
-  onEmailPress,
-}: {
-  userName: string;
-  onNameSaved: (name: string) => void;
-  onChipPress: (text: string) => void;
-  onTaskPress: () => void;
-  onCalendarPress: () => void;
-  onEmailPress: () => void;
-}) {
-  return (
-    <View style={es.root}>
-      {/* Hero */}
-      <View style={es.hero}>
-        <View style={es.iconWrap}>
-          <Text style={es.icon}>🌱</Text>
-        </View>
-        <Text style={es.title}>
-          {userName ? `${timeGreeting(new Date().getHours())}, ${userName}` : "Beginora"}
-        </Text>
-        <Text style={es.subtitle}>
-          {userName
-            ? "I'm Beginora. What's one thing you'd like to get started on?"
-            : "Hi, I'm Beginora. I help you take the first step on things that are hard to start."}
-        </Text>
-        {!userName && <NamePrompt onSaved={onNameSaved} />}
-      </View>
-
-      {/* Suggestion chips */}
-      <View style={es.section}>
-        <Text style={es.sectionLabel}>SUGGESTIONS</Text>
-        <View style={es.chipGroup}>
-          {PROMPT_CHIPS.map((chip) => (
-            <Pressable
-              key={chip}
-              style={({ pressed }) => [es.chip, pressed && es.chipPressed]}
-              onPress={() => onChipPress(chip)}
-              accessibilityRole="button"
-            >
-              <Text style={es.chipText}>{chip}</Text>
-              <Text style={es.chipArrow}>›</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
-      {/* Quick actions */}
-      <View style={es.section}>
-        <Text style={es.sectionLabel}>QUICK ACTIONS</Text>
-        <View style={es.actionGroup}>
-          <Pressable
-            style={({ pressed }) => [es.actionRow, pressed && es.actionPressed]}
-            onPress={onTaskPress}
-            accessibilityRole="button"
-            accessibilityLabel="Start with one small step"
-          >
-            <View style={[es.actionIcon, { backgroundColor: colors.accentMuted }]}>
-              <Text style={es.actionIconText}>✦</Text>
-            </View>
-            <View style={es.actionContent}>
-              <Text style={es.actionTitle}>Start with one small step</Text>
-              <Text style={es.actionSub}>Break any task into a first action</Text>
-            </View>
-            <Text style={es.actionChevron}>›</Text>
-          </Pressable>
-          <View style={es.separator} />
-          <Pressable
-            style={({ pressed }) => [es.actionRow, pressed && es.actionPressed]}
-            onPress={onCalendarPress}
-            accessibilityRole="button"
-            accessibilityLabel="Review appointments"
-          >
-            <View style={[es.actionIcon, { backgroundColor: colors.accentMuted }]}>
-              <Text style={es.actionIconText}>📅</Text>
-            </View>
-            <View style={es.actionContent}>
-              <Text style={es.actionTitle}>Review appointments</Text>
-              <Text style={es.actionSub}>Prepare for what&apos;s coming up</Text>
-            </View>
-            <Text style={es.actionChevron}>›</Text>
-          </Pressable>
-          <View style={es.separator} />
-          <Pressable
-            style={({ pressed }) => [es.actionRow, pressed && es.actionPressed]}
-            onPress={onEmailPress}
-            accessibilityRole="button"
-            accessibilityLabel="Draft an email"
-          >
-            <View style={[es.actionIcon, { backgroundColor: colors.warningBg }]}>
-              <Text style={es.actionIconText}>✉️</Text>
-            </View>
-            <View style={es.actionContent}>
-              <Text style={es.actionTitle}>Draft an email</Text>
-              <Text style={es.actionSub}>Open an editable draft in your mail app</Text>
-            </View>
-            <Text style={es.actionChevron}>›</Text>
-          </Pressable>
-        </View>
+    <View style={styles.empty}>
+      {Platform.OS === "android" && (
+        <Breathe>
+          <Press onPress={onTalk} accessibilityLabel={tr("Tap and talk", "Tocca e parla")} style={styles.micRing}>
+            <LinearGradient colors={gradients.glass} style={[StyleSheet.absoluteFill, { borderRadius: 95 }]} />
+            <LinearGradient colors={gradients.sun} style={styles.mic}><Ionicons name="mic" size={54} color={colors.onSun} /></LinearGradient>
+          </Press>
+        </Breathe>
+      )}
+      <Text style={[kit.h1, { textAlign: "center" }]} accessibilityRole="header">{tr("Tap and talk", "Tocca e parla")}</Text>
+      <Text style={[kit.body, { textAlign: "center" }]}>{tr("Say what is on your mind. I find the first step.", "Di' cosa hai in mente. Io trovo il primo passo.")}</Text>
+      <View style={[kit.chips, { justifyContent: "center" }]}>
+        {examples.map((e) => <Chip key={e} label={e} onPress={() => onExample(e)} />)}
       </View>
     </View>
   );
@@ -204,7 +75,7 @@ export default function ChatScreen() {
     voice_text?: string;
     focus?: string;
   }>();
-  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const flatListRef = useRef<FlatList<Message>>(null);
   const lastScrollRef = useRef(0);
   const chatInputRef = useRef<ChatInputHandle>(null);
@@ -227,51 +98,6 @@ export default function ChatScreen() {
   const clearConversation = useChatStore((s) => s.clearConversation);
   const pendingConfirmation = useChatStore((s) => s.pendingConfirmation);
   const resolveConfirmation = useChatStore((s) => s.resolveConfirmation);
-
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      // Short enough to never run under the header buttons on narrow phones.
-      title: conversationTitle && conversationTitle.length > 22
-        ? `${conversationTitle.slice(0, 21).trimEnd()}…`
-        : conversationTitle || "Today",
-      headerLeft: () => (
-        <TouchableOpacity
-          onPress={() => router.push("/history")}
-          style={styles.headerBtn}
-          activeOpacity={0.6}
-          accessibilityRole="button"
-          accessibilityLabel="Conversation history"
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Text style={styles.headerBtnText}>≡</Text>
-        </TouchableOpacity>
-      ),
-      headerRight: () => (
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            onPress={clearConversation}
-            style={styles.headerBtn}
-            activeOpacity={0.6}
-            accessibilityRole="button"
-            accessibilityLabel="New conversation"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Text style={styles.headerBtnText}>⊕</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => router.push("/settings")}
-            style={styles.headerBtn}
-            activeOpacity={0.6}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Text style={styles.headerBtnText}>⚙</Text>
-          </TouchableOpacity>
-        </View>
-      ),
-    });
-  }, [navigation, router, conversationTitle, clearConversation]);
 
   const handleDeepLink = (url: string) => {
     if (!url || url === handledUrlRef.current) return;
@@ -339,10 +165,21 @@ export default function ChatScreen() {
   }, [keyboardHeight, messages.length]);
 
   const handsFree = useHandsFree();
-  const [userName, setUserName] = useState(prefs.userName);
 
+  const onlineAlways = prefs.onlineMode === "always";
   const chatContent = (
     <>
+      <View style={[styles.top, { paddingTop: insets.top + spacing.md }]}>
+        <TopBar
+          title={conversationTitle || (onlineAlways ? tr("Answers from your online model", "Risponde il modello online") : tr("Answers on this phone", "Risponde su questo telefono"))}
+          right={
+            <>
+              {messages.length > 0 && <RoundButton icon="add" label={tr("New conversation", "Nuova conversazione")} onPress={clearConversation} />}
+              <RoundButton icon="time-outline" label={tr("Conversation history", "Conversazioni precedenti")} onPress={() => router.push("/history")} />
+            </>
+          }
+        />
+      </View>
       {!modelLoaded && (
         <TouchableOpacity
           style={styles.banner}
@@ -350,10 +187,10 @@ export default function ChatScreen() {
           disabled={modelLoading}
           activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel={modelLoading ? "Preparing the on-device model" : "No model loaded. Tap to download one."}
+          accessibilityLabel={modelLoading ? tr("Getting the assistant ready", "Preparo l'assistente") : tr("No model loaded. Tap to download one.", "Nessun modello. Tocca per scaricarne uno.")}
         >
           <Text style={styles.bannerText}>
-            {modelLoading ? "Preparing your on-device model…" : "No AI model yet — tap to download one"}
+            {modelLoading ? tr("Getting the assistant ready…", "Preparo l'assistente…") : tr("Works without AI. Tap to add a smarter assistant.", "Funziona senza IA. Tocca per aggiungere un assistente.")}
           </Text>
         </TouchableOpacity>
       )}
@@ -385,17 +222,15 @@ export default function ChatScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         ListEmptyComponent={
-          <EmptyState
-            userName={userName}
-            onNameSaved={setUserName}
-            onChipPress={(text) => {
-              chatInputRef.current?.setText(text);
-              chatInputRef.current?.focus();
-            }}
-            onTaskPress={() => router.push("/task/new")}
-            onCalendarPress={() => router.push("/calendar")}
-            onEmailPress={() => router.push("/email")}
-          />
+          handsFree.active ? undefined : (
+            <EmptyState
+              onTalk={handsFree.start}
+              onExample={(text) => {
+                chatInputRef.current?.setText(text);
+                chatInputRef.current?.focus();
+              }}
+            />
+          )
         }
         ListFooterComponent={
           <StreamingFooter isGenerating={isGenerating} streamingText={streamingText} />
@@ -413,17 +248,17 @@ export default function ChatScreen() {
         />
       )}
 
-      {Platform.OS === "android" && (
+      {Platform.OS === "android" && (handsFree.active || messages.length > 0) && (
         <Pressable
           style={({ pressed }) => [styles.handsFree, handsFree.active && styles.handsFreeActive, pressed && { opacity: 0.8 }]}
           onPress={!handsFree.active ? handsFree.start : handsFree.stop}
           accessibilityRole="button"
-          accessibilityLabel={!handsFree.active ? "Start hands-free conversation" : "End hands-free conversation"}
-          accessibilityHint="Talk to Beginora and hear replies aloud. Say stop to end."
+          accessibilityLabel={!handsFree.active ? tr("Start hands-free conversation", "Inizia a parlare a mani libere") : tr("End hands-free conversation", "Termina la conversazione")}
+          accessibilityHint={tr("Talk to Beginora and hear replies aloud. Say stop to end.", "Parla con Beginora e ascolta le risposte. Di' basta per finire.")}
         >
           <Ionicons name={handsFree.active ? "stop-circle" : "headset"} size={20} color={handsFree.active ? colors.onAccent : colors.accent} />
           <Text style={[styles.handsFreeText, handsFree.active && { color: colors.onAccent }]}>
-            {!handsFree.active ? "Talk hands-free" : "End conversation"}
+            {!handsFree.active ? tr("Talk hands-free", "Parla a mani libere") : tr("End conversation", "Termina")}
           </Text>
         </Pressable>
       )}
@@ -466,136 +301,6 @@ export default function ChatScreen() {
   );
 }
 
-// ── Empty state styles ────────────────────────────────────────────────────────
-const es = StyleSheet.create({
-  root: {
-    flex: 1,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xxxl,
-    paddingBottom: spacing.xxl,
-  },
-  hero: {
-    alignItems: "center",
-    marginBottom: spacing.xxxl,
-  },
-  iconWrap: {
-    width: 80,
-    height: 80,
-    borderRadius: 22,
-    backgroundColor: colors.accentMuted,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: spacing.lg,
-    ...shadow.sm,
-  },
-  icon: { fontSize: 38 },
-  title: {
-    ...typography.title1,
-    color: colors.textPrimary,
-    marginBottom: spacing.sm,
-  },
-  subtitle: {
-    ...typography.callout,
-    color: colors.textSecondary,
-    textAlign: "center",
-    maxWidth: 280,
-  },
-  section: { marginBottom: spacing.xxl },
-  nameRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.lg, width: "100%", maxWidth: 320 },
-  nameInput: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-    ...typography.callout,
-    color: colors.textPrimary,
-  },
-  nameSave: { minHeight: 44, minWidth: 64, borderRadius: radii.lg, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
-  nameSaveText: { color: colors.onAccent, fontWeight: "700", fontSize: 15 },
-  sectionLabel: {
-    ...typography.footnote,
-    color: colors.textMuted,
-    fontWeight: "600",
-    letterSpacing: 0.5,
-    marginBottom: spacing.sm,
-    marginLeft: spacing.sm,
-  },
-  chipGroup: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    overflow: "hidden",
-    ...shadow.sm,
-  },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: spacing.lg,
-    minHeight: 44,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderLight,
-  },
-  chipPressed: { backgroundColor: colors.surfaceHover },
-  chipText: {
-    flex: 1,
-    ...typography.callout,
-    color: colors.textPrimary,
-  },
-  chipArrow: {
-    fontSize: 20,
-    color: colors.textMuted,
-    fontWeight: "300",
-  },
-  actionGroup: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    overflow: "hidden",
-    ...shadow.sm,
-  },
-  actionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: spacing.lg,
-    minHeight: 60,
-    gap: spacing.md,
-  },
-  actionPressed: { backgroundColor: colors.surfaceHover },
-  actionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  actionIconText: { fontSize: 18 },
-  actionContent: { flex: 1 },
-  actionTitle: {
-    ...typography.callout,
-    color: colors.textPrimary,
-    fontWeight: "600",
-  },
-  actionSub: {
-    ...typography.footnote,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  actionChevron: {
-    fontSize: 20,
-    color: colors.textMuted,
-    fontWeight: "300",
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.borderLight,
-    marginLeft: 52 + spacing.lg,
-  },
-});
-
 // ── Screen styles ─────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "transparent" },
@@ -622,22 +327,12 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   list: { paddingVertical: spacing.sm, flexGrow: 1 },
-  headerBtn: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerBtnText: {
-    fontSize: 20,
-    color: colors.accent,
-  },
   handsFree: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    minHeight: 44,
+    minHeight: 48,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.sm,
     borderRadius: radii.full,
@@ -647,8 +342,8 @@ const styles = StyleSheet.create({
   },
   handsFreeActive: { backgroundColor: colors.accent },
   handsFreeText: { ...typography.callout, color: colors.accent, fontWeight: "600" },
-  headerRight: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
+  top: { paddingHorizontal: spacing.xxl, paddingBottom: spacing.sm },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.lg, paddingHorizontal: spacing.xxl, paddingVertical: spacing.xl },
+  micRing: { width: 190, height: 190, borderRadius: 95, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.glassBorder, ...shadow.lg },
+  mic: { width: 130, height: 130, borderRadius: 65, alignItems: "center", justifyContent: "center" },
 });

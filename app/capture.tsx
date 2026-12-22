@@ -1,107 +1,38 @@
-// Quick capture: type it the way you would say it. A time in the words becomes
-// a reminder; a day without a time asks for one; nothing at all goes to "sort later".
+// The "+" button: a sheet with one big way in (say it) and four plain ones.
 
-import { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useRouter } from "expo-router";
-import { Button, Card, Chip, kit } from "../components/Kit";
-import { VoiceButton } from "../components/VoiceButton";
-import { GlassScreen } from "../components/GlassSurface";
-import { captureFrom } from "../lib/orchestrator/direct-actions";
-import { useTaskStore } from "../lib/store/task-store";
-import { dayLabel, timeLabel } from "../lib/planner/schedule";
-import { colors, spacing } from "../lib/theme";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { useRouter, type Href } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button, RoundButton, Row, kit } from "../components/Kit";
+import { tr } from "../lib/ui/tr";
+import { colors, gradients, shadow, spacing } from "../lib/theme";
 
-const DAY_TIMES = [9, 13, 18];
-
-export default function CaptureScreen() {
+export default function AddSheet() {
   const router = useRouter();
-  const addTask = useTaskStore((s) => s.addTask);
-  const [text, setText] = useState("");
-  const [pickedHour, setPickedHour] = useState<number | null>(null);
-  const [dropTime, setDropTime] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const parsed = useMemo(() => captureFrom(text, new Date()), [text]);
-  const at = dropTime
-    ? null
-    : parsed.at ?? (parsed.day && pickedHour !== null
-      ? new Date(parsed.day.getFullYear(), parsed.day.getMonth(), parsed.day.getDate(), pickedHour)
-      : null);
-
-  const save = async () => {
-    if (!parsed.title.trim() || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await addTask(parsed.title, at ? { dueAt: at.getTime(), remind: at.getTime() > Date.now() } : {});
-      router.back();
-    } catch {
-      setError("That didn't save. Please try again.");
-      setSaving(false);
-    }
-  };
-
+  const insets = useSafeAreaInsets();
+  const go = (to: Href) => router.replace(to);
   return (
-    <GlassScreen>
-      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.lg }]} keyboardShouldPersistTaps="handled">
-        <View>
-          <Text style={kit.h1} accessibilityRole="header">What's on your mind?</Text>
-          <Text style={kit.sub}>Type it as you would say it. For example: Pay the electricity bill on Friday at 6pm.</Text>
+    <View style={styles.fill}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={tr("Close", "Chiudi")} />
+      <View style={[styles.sheet, { marginBottom: insets.bottom + 10 }]} accessibilityViewIsModal>
+        <LinearGradient colors={gradients.glass} style={[StyleSheet.absoluteFill, { borderRadius: 38 }]} />
+        <View style={styles.head}>
+          <Text style={[kit.h1, { flex: 1, fontSize: 26 }]} accessibilityRole="header">{tr("Add something", "Aggiungi qualcosa")}</Text>
+          <RoundButton icon="close" label={tr("Close", "Chiudi")} onPress={() => router.back()} />
         </View>
-
-        <View style={styles.inputRow}>
-          <TextInput
-            value={text}
-            onChangeText={(t) => { setText(t); setDropTime(false); setPickedHour(null); }}
-            placeholder="e.g. Call the dentist tomorrow at 9"
-            placeholderTextColor={colors.textPlaceholder}
-            style={[kit.input, styles.flex]}
-            autoFocus
-            multiline
-            maxLength={300}
-            accessibilityLabel="What to remember"
-            onSubmitEditing={save}
-          />
-          <VoiceButton onTranscript={(t) => setText((prev) => (prev ? `${prev} ${t}` : t))} />
-        </View>
-
-        {text.trim().length > 0 && (
-          <Card style={{ gap: spacing.md }}>
-            <Text style={kit.muted}>Saving as</Text>
-            <Text style={kit.body}>{parsed.title}</Text>
-            {at ? (
-              <View style={kit.chips}>
-                <Chip label={`${dayLabel(at)} · ${timeLabel(at)}`} selected onPress={() => {}} />
-                <Chip label="No time" onPress={() => setDropTime(true)} />
-              </View>
-            ) : parsed.day && !dropTime ? (
-              <>
-                <Text style={kit.muted}>{dayLabel(parsed.day)}: what time?</Text>
-                <View style={kit.chips}>
-                  {DAY_TIMES.map((h) => (
-                    <Chip key={h} label={timeLabel(new Date(2000, 0, 1, h))} selected={pickedHour === h} onPress={() => setPickedHour(h)} />
-                  ))}
-                  <Chip label="No time" onPress={() => setDropTime(true)} />
-                </View>
-              </>
-            ) : (
-              <Text style={kit.muted}>No time, so it goes to "Sort later" in Plan. You can add a time any time.</Text>
-            )}
-            {at && <Text style={kit.muted}>A reminder will ring at this time.</Text>}
-          </Card>
-        )}
-
-        {error && <Text style={{ color: colors.error }}>{error}</Text>}
-        <Button label={at ? "Save reminder" : "Save"} onPress={save} disabled={!parsed.title.trim() || saving} />
-        <Button label="Add details instead" kind="quiet" onPress={() => router.replace({ pathname: "/task/new", params: { title: parsed.title } })} />
-      </ScrollView>
-    </GlassScreen>
+        <Button label={tr("Say it, I will sort it", "Dillo, ci penso io")} kind="sun" icon="mic" onPress={() => go("/quick?voice=1")} />
+        <Row icon="checkmark" title={tr("A task", "Un'attività")} sub={tr("Get a small first step", "Ricevi un piccolo primo passo")} onPress={() => go("/quick")} />
+        <Row icon="chatbubble-outline" title={tr("A journal entry", "Una pagina di diario")} sub={tr("Talk, and it is written for you", "Parla, e viene scritta per te")} onPress={() => go("/journal/talk")} />
+        <Row icon="document-text-outline" title={tr("A file", "Un file")} sub={tr("PDF, Word, slides or text", "PDF, Word, diapositive o testo")} onPress={() => go("/documents?add=1")} />
+        <Row icon="calendar-outline" title={tr("A class or study block", "Una lezione o un blocco di studio")} sub={tr("Goes on your timetable", "Va nel tuo orario")} onPress={() => go("/study/event")} />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  inputRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  fill: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.overlay },
+  sheet: { marginHorizontal: 10, padding: 18, paddingTop: 22, gap: spacing.md, borderRadius: 38, borderWidth: 1, borderColor: colors.glassBorder, ...shadow.lg },
+  head: { flexDirection: "row", alignItems: "center" },
 });

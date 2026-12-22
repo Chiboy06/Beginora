@@ -9,7 +9,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Button, Card, Chip, SectionTitle, kit } from "../../components/Kit";
 import { GlassScreen } from "../../components/GlassSurface";
 import { VoiceButton } from "../../components/VoiceButton";
-import { deleteCourse, getCourse, getCourses, getErrors, getNotes, getPractice, getQuizzes, saveCourse } from "../../lib/study/db";
+import { deleteQuiz, deleteCourse, getCourse, getCourses, getErrors, getNotes, getPractice, getQuizzes, saveCourse } from "../../lib/study/db";
 import { deleteCourseMaterials } from "../../lib/study/materials";
 import { MaterialsTab } from "../../components/study/MaterialsTab";
 import { parseTopics } from "../../lib/study/parse";
@@ -17,6 +17,7 @@ import { accuracyOf } from "../../lib/study/score";
 import { refreshStudyAlerts } from "../../lib/study/alerts";
 import { pad } from "../../lib/study/recurrence";
 import type { Course, Quiz, StudyNote } from "../../lib/study/types";
+import { tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 function examText(ms: number | null): string {
@@ -66,7 +67,7 @@ export default function CourseScreen() {
   }, [params.id, params.code]);
   useFocusEffect(load);
 
-  if (!course) return <GlassScreen><Text style={[kit.muted, kit.screenPad]}>Loading…</Text></GlassScreen>;
+  if (!course) return <GlassScreen><Text style={[kit.muted, kit.screenPad]}>{tx("Loading…")}</Text></GlassScreen>;
 
   const update = (patch: Partial<Course>) => {
     const next = { ...course, ...patch };
@@ -83,15 +84,15 @@ export default function CourseScreen() {
 
   const saveExam = () => {
     const at = parseExam(exam);
-    if (at === undefined) return Alert.alert("Exam date", "Use the form 2027-01-15 09:00.");
+    if (at === undefined) return Alert.alert(tx("Exam date"), tx("Use the form 2027-01-15 09:00."));
     update({ examAt: at });
   };
 
   const remove = () =>
-    Alert.alert(`Delete ${course.code}?`, "This deletes its notes, files, chats, quizzes, questions, errors and timetable for good. To keep them, archive the semester instead.", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(tx("Delete {0}?", course.code), tx("This deletes its notes, files, chats, quizzes, questions, errors and timetable for good. To keep them, archive the semester instead."), [
+      { text: tx("Cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: tx("Delete"),
         style: "destructive",
         onPress: () =>
           void deleteCourseMaterials(course.id)
@@ -105,28 +106,39 @@ export default function CourseScreen() {
     <GlassScreen>
       <Stack.Screen options={{ title: course.code }} />
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
-        <Button label={`Chat with ${course.code}`} icon="chatbubbles-outline" onPress={() => router.push(`/study/chat?courseId=${course.id}`)} />
+        <Button label={tx("Chat with {0}", course.code)} icon="chatbubbles-outline" onPress={() => router.push(`/study/chat?courseId=${course.id}`)} />
         <View style={styles.tabs} accessibilityRole="tablist">
           {(["overview", "materials", "quizzes"] as const).map((t) => (
             <TouchableOpacity key={t} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: tab === t }} style={[styles.tab, tab === t && styles.tabOn]}>
-              <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{t === "overview" ? "Overview" : t === "materials" ? "Files" : "Quizzes"}</Text>
+              <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{t === "overview" ? tx("Overview") : t === "materials" ? tx("Files") : tx("Quizzes")}</Text>
             </TouchableOpacity>
           ))}
         </View>
 
-        {tab === "materials" && <MaterialsTab course={course} onCourse={setCourse} />}
+        {/* Hidden, not removed: switching tabs must not stop a summary. */}
+        <View style={tab !== "materials" && { display: "none" }}>
+          <MaterialsTab course={course} onCourse={setCourse} />
+        </View>
 
         {tab === "quizzes" && (
           <>
-            <Button label="New quiz or test" icon="add" onPress={() => router.push(`/study/quiz?courseId=${course.id}`)} />
-            {quizzes.length === 0 && <Text style={kit.muted}>Quizzes are written from your files and notes. A test is timed and marked at the end, out of the number of questions.</Text>}
+            <Button label={tx("New quiz or test")} icon="add" onPress={() => router.push(`/study/quiz?courseId=${course.id}`)} />
+            {quizzes.length === 0 && <Text style={kit.muted}>{tx("Quizzes are written from your files and notes. A test is timed and marked at the end, out of the number of questions.")}</Text>}
             {quizzes.map((q) => (
               <TouchableOpacity key={q.id} onPress={() => router.push(`/study/quiz?courseId=${course.id}&id=${q.id}`)} style={styles.row} accessibilityRole="button">
                 <Ionicons name={q.mode === "test" ? "timer-outline" : "help-circle-outline"} size={22} color={colors.accent} />
                 <View style={styles.flex}>
                   <Text style={styles.name}>{q.title}</Text>
-                  <Text style={kit.muted}>{q.finishedAt ? `${q.score} / ${q.outOf}` : "Not finished"}</Text>
+                  <Text style={kit.muted}>{q.finishedAt ? `${q.score} / ${q.outOf}` : tx("Not finished")}</Text>
                 </View>
+                <TouchableOpacity
+                  onPress={() => Alert.alert(tx("Delete this quiz?"), tx("Its questions go too. Your mistakes and cards stay."), [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: () => void deleteQuiz(q.id).then(load) }])}
+                  accessibilityRole="button"
+                  accessibilityLabel={tx("Delete {0}", q.title)}
+                  style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
+                >
+                  <Ionicons name="trash-outline" size={20} color={colors.textSecondary} />
+                </TouchableOpacity>
               </TouchableOpacity>
             ))}
           </>
@@ -135,73 +147,73 @@ export default function CourseScreen() {
         {tab === "overview" && (
         <>
         <Card style={{ gap: spacing.sm }}>
-          <Text style={kit.fieldLabel}>Title</Text>
-          <TextInput defaultValue={course.title} onEndEditing={(e) => update({ title: e.nativeEvent.text.trim().slice(0, 100) })} placeholder="Course title" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Course title" />
-          <Text style={kit.fieldLabel}>Units</Text>
-          <TextInput defaultValue={course.credits?.toString() ?? ""} onEndEditing={(e) => update({ credits: Number(e.nativeEvent.text) || null })} keyboardType="decimal-pad" placeholder="3" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Units" />
-          <Text style={kit.fieldLabel}>Where</Text>
+          <Text style={kit.fieldLabel}>{tx("Title")}</Text>
+          <TextInput defaultValue={course.title} onChangeText={(t) => update({ title: t.trim().slice(0, 100) })} placeholder={tx("Course title")} placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Course title")} />
+          <Text style={kit.fieldLabel}>{tx("Units")}</Text>
+          <TextInput defaultValue={course.credits?.toString() ?? ""} onChangeText={(t) => update({ credits: Number(t) || null })} keyboardType="decimal-pad" placeholder="3" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Units")} />
+          <Text style={kit.fieldLabel}>{tx("Where")}</Text>
           <View style={kit.chips}>
-            <Chip label="In person" selected={course.mode === "in_person"} onPress={() => update({ mode: "in_person" })} />
-            <Chip label="Online" selected={course.mode === "online"} onPress={() => update({ mode: "online" })} />
+            <Chip label={tx("In person")} selected={course.mode === "in_person"} onPress={() => update({ mode: "in_person" })} />
+            <Chip label={tx("Online")} selected={course.mode === "online"} onPress={() => update({ mode: "online" })} />
           </View>
-          <TextInput defaultValue={course.location ?? ""} onEndEditing={(e) => update({ location: e.nativeEvent.text.trim() || null })} placeholder={course.mode === "online" ? "Link or platform" : "Room or building"} placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Location" />
-          <Text style={kit.fieldLabel}>How confident are you?</Text>
+          <TextInput defaultValue={course.location ?? ""} onChangeText={(t) => update({ location: t.trim() || null })} placeholder={course.mode === "online" ? tx("Link or platform") : tx("Room or building")} placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Location")} />
+          <Text style={kit.fieldLabel}>{tx("How confident are you?")}</Text>
           <View style={kit.chips}>
             {[1, 2, 3, 4, 5].map((n) => (
               <Chip key={n} label={String(n)} selected={course.confidence === n} onPress={() => update({ confidence: n })} />
             ))}
           </View>
-          <Text style={kit.muted}>1 is lost, 5 is ready for the exam.</Text>
-          <Text style={kit.fieldLabel}>Exam</Text>
+          <Text style={kit.muted}>{tx("1 is lost, 5 is ready for the exam.")}</Text>
+          <Text style={kit.fieldLabel}>{tx("Exam")}</Text>
           <View style={styles.rowGap}>
-            <TextInput value={exam} onChangeText={setExam} onEndEditing={saveExam} placeholder="2027-01-15 09:00" placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex]} accessibilityLabel="Exam date and time" />
-            <Button label="Save" kind="secondary" onPress={saveExam} />
+            <TextInput value={exam} onChangeText={setExam} onEndEditing={saveExam} placeholder="2027-01-15 09:00" placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex]} accessibilityLabel={tx("Exam date and time")} />
+            <Button label={tx("Save")} kind="secondary" onPress={saveExam} />
           </View>
         </Card>
 
-        <SectionTitle>Topics from the synopsis</SectionTitle>
+        <SectionTitle action={{ label: tx("Find in files"), onPress: () => setTab("materials") }}>{tx("Topics")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
-          {course.topics.length === 0 && <Text style={kit.muted}>Paste, type or say the course outline; each line or comma becomes a topic.</Text>}
+          {course.topics.length === 0 && <Text style={kit.muted}>{tx("Add a file and its topics are found for you. Or paste, type or say the outline: each line or comma becomes a topic.")}</Text>}
           <View style={kit.chips}>
             {course.topics.map((t) => (
               <Chip key={t} label={`${t}  ✕`} onPress={() => update({ topics: course.topics.filter((x) => x !== t) })} />
             ))}
           </View>
           <View style={styles.rowGap}>
-            <TextInput value={synopsis} onChangeText={setSynopsis} placeholder={"1. Limits\n2. Derivatives"} placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex, { minHeight: 70, textAlignVertical: "top" }]} multiline accessibilityLabel="Course outline" />
+            <TextInput value={synopsis} onChangeText={setSynopsis} placeholder={tx("1. Limits\n2. Derivatives")} placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex, { minHeight: 70, textAlignVertical: "top" }]} multiline accessibilityLabel={tx("Course outline")} />
             <VoiceButton onTranscript={(t) => setSynopsis((p) => (p ? `${p}, ${t}` : t))} />
           </View>
-          <Button label="Add topics" kind="secondary" onPress={addTopics} disabled={!synopsis.trim()} />
+          <Button label={tx("Add topics")} kind="secondary" onPress={addTopics} disabled={!synopsis.trim()} />
         </Card>
 
-        <SectionTitle action={{ label: "New note", onPress: () => router.push(`/study/note?courseId=${course.id}`) }}>Notes</SectionTitle>
-        {notes.length === 0 && <Text style={kit.muted}>No notes yet. Notes take Markdown, code blocks, $equations$ and your own diagrams.</Text>}
+        <SectionTitle action={{ label: tx("New note"), onPress: () => router.push(`/study/note?courseId=${course.id}`) }}>{tx("Notes")}</SectionTitle>
+        {notes.length === 0 && <Text style={kit.muted}>{tx("No notes yet. Notes take Markdown, code blocks, $equations$ and your own diagrams.")}</Text>}
         {notes.map((n) => (
           <TouchableOpacity key={n.id} onPress={() => router.push(`/study/note?id=${n.id}`)} style={styles.row} accessibilityRole="button">
             <Ionicons name={n.kind === "formula" ? "calculator-outline" : "document-text-outline"} size={22} color={colors.accent} />
             <View style={styles.flex}>
-              <Text style={styles.name} numberOfLines={1}>{n.title || "Untitled"}</Text>
+              <Text style={styles.name} numberOfLines={1}>{n.title || tx("Untitled")}</Text>
               <Text style={kit.muted} numberOfLines={1}>{[n.topic, n.images.length ? `${n.images.length} diagram${n.images.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || new Date(n.updatedAt).toLocaleDateString()}</Text>
             </View>
           </TouchableOpacity>
         ))}
-        <Button label="New formula sheet" kind="quiet" icon="calculator-outline" onPress={() => router.push(`/study/note?courseId=${course.id}&kind=formula`)} />
+        <Button label={tx("New formula sheet")} kind="quiet" icon="calculator-outline" onPress={() => router.push(`/study/note?courseId=${course.id}&kind=formula`)} />
 
-        <SectionTitle>Practice and errors</SectionTitle>
+        <SectionTitle>{tx("Practice and errors")}</SectionTitle>
         <View style={styles.rowGap}>
           <TouchableOpacity style={[styles.stat, styles.flex]} onPress={() => router.push(`/study/practice?courseId=${course.id}`)} accessibilityRole="button">
             <Text style={styles.big}>{stats.questions}</Text>
-            <Text style={kit.muted}>questions{stats.accuracy !== null ? ` · ${Math.round(stats.accuracy * 100)}% lately` : ""}</Text>
+            <Text style={kit.muted}>{tx("questions")}{stats.accuracy !== null ? tx(" · {0}% lately", Math.round(stats.accuracy * 100)) : ""}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.stat, styles.flex]} onPress={() => router.push(`/study/review?courseId=${course.id}`)} accessibilityRole="button">
             <Text style={styles.big}>{stats.errors}</Text>
-            <Text style={kit.muted}>open errors</Text>
+            <Text style={kit.muted}>{tx("open errors")}</Text>
           </TouchableOpacity>
         </View>
 
-        <Button label="Flashcards and memory palace" kind="secondary" icon="albums-outline" onPress={() => router.push(`/study/cards?courseId=${course.id}`)} />
+        <Button label={tx("Flashcards and memory palace")} kind="secondary" icon="albums-outline" onPress={() => router.push(`/study/cards?courseId=${course.id}`)} />
 
-        <Button label="Delete course" kind="danger" icon="trash-outline" onPress={remove} style={{ marginTop: spacing.xl }} />
+        <Button label={tx("Delete course")} kind="danger" icon="trash-outline" onPress={remove} style={{ marginTop: spacing.xl }} />
         </>
         )}
       </ScrollView>

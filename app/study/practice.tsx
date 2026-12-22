@@ -15,6 +15,7 @@ import { generateQuestions, suggestMark } from "../../lib/study/ai";
 import { accuracyOf, markFromScore, needsErrorLog } from "../../lib/study/score";
 import type { Course, Mark, PracticeItem } from "../../lib/study/types";
 import { colors, radii, spacing, typography } from "../../lib/theme";
+import { tx } from "../../lib/ui/tr";
 import { nowMs } from "../../lib/study/recurrence";
 
 const MARKS: { key: Mark; label: string }[] = [
@@ -51,18 +52,18 @@ export default function PracticeScreen() {
   };
 
   const generate = async () => {
-    setBusy("Writing questions from your notes…");
+    setBusy(tx("Writing questions from your notes…"));
     try {
       const notes = await getNotes(courseId);
       const text = notes.map((n) => `${n.title}\n${n.body}\n${n.images.map((i) => i.reading ?? "").join("\n")}`).join("\n\n");
-      if (!text.trim()) return Alert.alert("No notes", "Write a note for this course first.");
+      if (!text.trim()) return Alert.alert(tx("No notes"), tx("Write a note for this course first."));
       const qs = await generateQuestions({ course: course?.code ?? "", topic: null, notes: text });
       for (const q of qs) {
         await savePractice({ id: uuid(), courseId, topic: null, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null, score: null, outOf: null, createdAt: nowMs(), markedAt: null, quizId: null, kind: "short", choices: null, cite: null });
       }
       load();
     } catch (e) {
-      Alert.alert("Questions", e instanceof Error ? e.message : String(e));
+      Alert.alert(tx("Questions"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -73,10 +74,10 @@ export default function PracticeScreen() {
 
   return (
     <GlassScreen>
-      <Stack.Screen options={{ title: course ? `${course.code} practice` : "Practice" }} />
+      <Stack.Screen options={{ title: course ? tx("{0} practice", course.code) : tx("Practice") }} />
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
-        <Text style={kit.sub}>{items.length} questions{avg !== null ? ` · ${avg}% on the last ${marked.length} marked` : ""}</Text>
-        <Button label="Make questions from my notes" icon="sparkles-outline" onPress={() => void generate()} disabled={!!busy} />
+        <Text style={kit.sub}>{items.length} {tx("questions")}{avg !== null ? tx(" · {0}% on the last {1} marked", avg, marked.length) : ""}</Text>
+        <Button label={tx("Make questions from my notes")} icon="sparkles-outline" onPress={() => void generate()} disabled={!!busy} />
         {busy && (
           <View style={styles.row}>
             <ActivityIndicator color={colors.accent} />
@@ -88,19 +89,19 @@ export default function PracticeScreen() {
           <PracticeRow key={p.id} item={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} onChanged={load} />
         ))}
 
-        <SectionTitle>Add a question</SectionTitle>
+        <SectionTitle>{tx("Add a question")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
           <View style={kit.chips}>
-            <Chip label="My question" selected={!form.past} onPress={() => setForm({ ...form, past: false })} />
-            <Chip label="Past paper" selected={form.past} onPress={() => setForm({ ...form, past: true })} />
+            <Chip label={tx("My question")} selected={!form.past} onPress={() => setForm({ ...form, past: false })} />
+            <Chip label={tx("Past paper")} selected={form.past} onPress={() => setForm({ ...form, past: true })} />
           </View>
           <View style={styles.row}>
-            <TextInput value={form.question} onChangeText={(question) => setForm({ ...form, question })} placeholder="Question" placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex]} multiline accessibilityLabel="Question" />
+            <TextInput value={form.question} onChangeText={(question) => setForm({ ...form, question })} placeholder={tx("Question")} placeholderTextColor={colors.textPlaceholder} style={[kit.input, styles.flex]} multiline accessibilityLabel={tx("Question")} />
             <VoiceButton onTranscript={(t) => setForm((f) => ({ ...f, question: f.question ? `${f.question} ${t}` : t }))} />
           </View>
-          <TextInput value={form.solution} onChangeText={(solution) => setForm({ ...form, solution })} placeholder="Worked solution (optional)" placeholderTextColor={colors.textPlaceholder} style={kit.input} multiline accessibilityLabel="Worked solution" />
-          {form.past && <TextInput value={form.outOf} onChangeText={(outOf) => setForm({ ...form, outOf })} placeholder="Marks available, e.g. 10" placeholderTextColor={colors.textPlaceholder} keyboardType="number-pad" style={kit.input} accessibilityLabel="Marks available" />}
-          <Button label="Add" kind="secondary" onPress={() => void add()} disabled={!form.question.trim()} />
+          <TextInput value={form.solution} onChangeText={(solution) => setForm({ ...form, solution })} placeholder={tx("Worked solution (optional)")} placeholderTextColor={colors.textPlaceholder} style={kit.input} multiline accessibilityLabel={tx("Worked solution")} />
+          {form.past && <TextInput value={form.outOf} onChangeText={(outOf) => setForm({ ...form, outOf })} placeholder={tx("Marks available, e.g. 10")} placeholderTextColor={colors.textPlaceholder} keyboardType="number-pad" style={kit.input} accessibilityLabel={tx("Marks available")} />}
+          <Button label={tx("Add")} kind="secondary" onPress={() => void add()} disabled={!form.question.trim()} />
         </Card>
       </ScrollView>
     </GlassScreen>
@@ -127,7 +128,7 @@ function PracticeRow({ item, open, onToggle, onChanged }: { item: PracticeItem; 
   const byScore = () => {
     const s = Number(score);
     const n = Number(outOf);
-    if (!(n > 0) || !(s >= 0) || s > n) return Alert.alert("Marks", "Enter marks like 5 out of 10.");
+    if (!(n > 0) || !(s >= 0) || s > n) return Alert.alert(tx("Marks"), tx("Enter marks like 5 out of 10."));
     void finish(markFromScore(s, n), s, n);
   };
 
@@ -135,13 +136,13 @@ function PracticeRow({ item, open, onToggle, onChanged }: { item: PracticeItem; 
     setChecking(true);
     try {
       const r = await suggestMark({ question: item.question, solution: item.solution, answer });
-      setTip(r ? `Suggested: ${MARKS.find((m) => m.key === r.mark)?.label}. ${r.why}` : "No model is available to suggest a mark.");
+      setTip(r ? tx("Suggested: {0}. {1}", tx(MARKS.find((m) => m.key === r.mark)?.label ?? ""), r.why) : tx("No model is available to suggest a mark."));
     } finally {
       setChecking(false);
     }
   };
 
-  const status = item.score !== null && item.outOf ? `${item.score}/${item.outOf}` : item.mark ? MARKS.find((m) => m.key === item.mark)?.label : "Not marked";
+  const status = item.score !== null && item.outOf ? `${item.score}/${item.outOf}` : item.mark ? MARKS.find((m) => m.key === item.mark)?.label : tx("Not marked");
 
   return (
     <View style={styles.item}>
@@ -151,30 +152,30 @@ function PracticeRow({ item, open, onToggle, onChanged }: { item: PracticeItem; 
       </TouchableOpacity>
       {open && (
         <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-          <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" placeholderTextColor={colors.textPlaceholder} style={[kit.input, { minHeight: 70, textAlignVertical: "top" }]} multiline accessibilityLabel="Your answer" />
-          {item.solution && <Button label={showSolution ? "Hide solution" : "Show worked solution"} kind="quiet" onPress={() => setShowSolution((s) => !s)} />}
+          <TextInput value={answer} onChangeText={setAnswer} placeholder={tx("Your answer")} placeholderTextColor={colors.textPlaceholder} style={[kit.input, { minHeight: 70, textAlignVertical: "top" }]} multiline accessibilityLabel={tx("Your answer")} />
+          {item.solution && <Button label={showSolution ? tx("Hide solution") : tx("Show worked solution")} kind="quiet" onPress={() => setShowSolution((s) => !s)} />}
           {showSolution && <Text style={styles.solution}>{item.solution}</Text>}
-          {answer.trim().length > 0 && (checking ? <ActivityIndicator color={colors.accent} /> : <Button label="Suggest a mark" kind="quiet" icon="sparkles-outline" onPress={() => void check()} />)}
-          {tip && <Text style={kit.muted}>{tip} You decide.</Text>}
-          <Text style={kit.fieldLabel}>How sure were you?</Text>
+          {answer.trim().length > 0 && (checking ? <ActivityIndicator color={colors.accent} /> : <Button label={tx("Suggest a mark")} kind="quiet" icon="sparkles-outline" onPress={() => void check()} />)}
+          {tip && <Text style={kit.muted}>{tip} {tx("You decide.")}</Text>}
+          <Text style={kit.fieldLabel}>{tx("How sure were you?")}</Text>
           <View style={kit.chips}>
             {[1, 2, 3].map((n) => (
-              <Chip key={n} label={["Guessing", "Fairly", "Very"][n - 1]} selected={sure === n} onPress={() => setSure(n)} />
+              <Chip key={n} label={[tx("Guessing"), tx("Fairly"), tx("Very")][n - 1]} selected={sure === n} onPress={() => setSure(n)} />
             ))}
           </View>
           <View style={styles.row}>
             {MARKS.map((m) => (
-              <Button key={m.key} label={m.label} kind={m.key === "got" ? "primary" : "secondary"} onPress={() => void finish(m.key, null, null)} style={styles.flex} />
+              <Button key={m.key} label={tx(m.label)} kind={m.key === "got" ? "primary" : "secondary"} onPress={() => void finish(m.key, null, null)} style={styles.flex} />
             ))}
           </View>
-          <Text style={kit.fieldLabel}>Or marks</Text>
+          <Text style={kit.fieldLabel}>{tx("Or marks")}</Text>
           <View style={styles.row}>
-            <TextInput value={score} onChangeText={setScore} placeholder="5" placeholderTextColor={colors.textPlaceholder} keyboardType="decimal-pad" style={[kit.input, styles.flex]} accessibilityLabel="Marks scored" />
-            <Text style={styles.text}>out of</Text>
-            <TextInput value={outOf} onChangeText={setOutOf} placeholder="10" placeholderTextColor={colors.textPlaceholder} keyboardType="decimal-pad" style={[kit.input, styles.flex]} accessibilityLabel="Marks available" />
-            <Button label="Save" kind="secondary" onPress={byScore} />
+            <TextInput value={score} onChangeText={setScore} placeholder="5" placeholderTextColor={colors.textPlaceholder} keyboardType="decimal-pad" style={[kit.input, styles.flex]} accessibilityLabel={tx("Marks scored")} />
+            <Text style={styles.text}>{tx("out of")}</Text>
+            <TextInput value={outOf} onChangeText={setOutOf} placeholder="10" placeholderTextColor={colors.textPlaceholder} keyboardType="decimal-pad" style={[kit.input, styles.flex]} accessibilityLabel={tx("Marks available")} />
+            <Button label={tx("Save")} kind="secondary" onPress={byScore} />
           </View>
-          <Button label="Delete question" kind="danger" onPress={() => void deletePractice(item.id).then(onChanged)} />
+          <Button label={tx("Delete question")} kind="danger" onPress={() => void deletePractice(item.id).then(onChanged)} />
         </View>
       )}
     </View>

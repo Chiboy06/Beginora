@@ -1,6 +1,7 @@
 // Date helpers for the planner: repeating tasks, the week strip and the month
 // grid. Pure functions, so they are easy to test.
 
+import { locale, tr } from "../ui/tr";
 import type { Repeat, Task } from "../storage/database";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -67,21 +68,19 @@ export function doneToday(tasks: Task[], now: Date): number {
 
 // "Today", "Tomorrow", or "Wed 22 Oct"; times use the phone's 12/24-hour setting.
 export function dayLabel(d: Date, now = new Date()): string {
-  if (sameDay(d, now)) return "Today";
-  if (sameDay(d, addDays(now, 1))) return "Tomorrow";
-  if (sameDay(d, addDays(now, -1))) return "Yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  if (sameDay(d, now)) return tr("Today", "Oggi");
+  if (sameDay(d, addDays(now, 1))) return tr("Tomorrow", "Domani");
+  if (sameDay(d, addDays(now, -1))) return tr("Yesterday", "Ieri");
+  return d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" });
 }
 
 export function timeLabel(d: Date): string {
-  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 }
 
-export const REPEAT_LABELS: Record<Repeat, string> = {
-  never: "Never",
-  daily: "Every day",
-  weekdays: "Weekdays",
-  weekly: "Every week",
-};
+export const REPEATS: Repeat[] = ["never", "daily", "weekdays", "weekly"];
+
+export const repeatLabel = (r: Repeat): string =>
+  ({ never: tr("Never", "Mai"), daily: tr("Every day", "Ogni giorno"), weekdays: tr("Weekdays", "Giorni feriali"), weekly: tr("Every week", "Ogni settimana") })[r];
 
 export const daysBetween = (a: number, b: number) => Math.floor(Math.abs(b - a) / DAY_MS);

@@ -50,7 +50,7 @@ export function weeklyMessages(goals: string, projects: string[], draft: string,
   return [
     {
       role: "system",
-      content: `You help a person with ADHD plan their week. Today is ${today} (${isoDay(now)}).
+      content: `You help a person plan their week. They find starting hard, so keep it light. Today is ${today} (${isoDay(now)}).
 Their planning guide, follow it:
 ${(guide.trim() || DEFAULT_GUIDE).slice(0, 2000)}
 Rules for your answer: flag at most 3 items, kindly and briefly. Each task is short and starts with a verb. Use a project from their list when one fits, or null. A due date (YYYY-MM-DD) only when the plan names a day or deadline. Do not repeat the tasks already carrying over. goalUpdate is one sentence, or null.

@@ -13,9 +13,13 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.net.Uri
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.*
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -267,6 +271,33 @@ class SystemActionsModule(reactContext: ReactApplicationContext) :
             promise.resolve(result)
         } catch (e: Exception) {
             promise.reject("USAGE_EVENTS_ERROR", e.message, e)
+        }
+    }
+
+    // Printed text in a photo, line by line with its place, read on the phone.
+    @ReactMethod
+    fun readText(uri: String, promise: Promise) {
+        try {
+            val image = InputImage.fromFilePath(reactApplicationContext, Uri.parse(uri))
+            val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            reader.process(image)
+                .addOnSuccessListener { found ->
+                    val lines = Arguments.createArray()
+                    for (line in found.textBlocks.flatMap { it.lines }) {
+                        val box = line.boundingBox ?: continue
+                        val map = Arguments.createMap()
+                        map.putString("text", line.text)
+                        map.putInt("x", box.left)
+                        map.putInt("y", box.top)
+                        map.putInt("height", box.height())
+                        lines.pushMap(map)
+                    }
+                    promise.resolve(lines)
+                }
+                .addOnFailureListener { e -> promise.reject("READ_TEXT_ERROR", e.message, e) }
+                .addOnCompleteListener { reader.close() }
+        } catch (e: Exception) {
+            promise.reject("READ_TEXT_ERROR", e.message, e)
         }
     }
 }

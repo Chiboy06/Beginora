@@ -11,6 +11,7 @@ import { useRouter, useFocusEffect, useNavigation } from "expo-router";
 import { useChatStore } from "../lib/store/chat-store";
 import { getAllConversationsWithPreview } from "../lib/storage/database";
 import type { ConversationWithPreview } from "../lib/storage/database";
+import { locale, tx } from "../lib/ui/tr";
 import { colors, spacing, radii, typography } from "../lib/theme";
 
 function formatRelativeDate(timestamp: number): string {
@@ -19,22 +20,10 @@ function formatRelativeDate(timestamp: number): string {
   const diffMs = now.getTime() - date.getTime();
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
 
-  if (diffDays === 0) {
-    const hours = date.getHours().toString().padStart(2, "0");
-    const mins = date.getMinutes().toString().padStart(2, "0");
-    return `Today, ${hours}:${mins}`;
-  }
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) {
-    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    return days[date.getDay()];
-  }
-  const day = date.getDate();
-  const months = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-  ];
-  return `${months[date.getMonth()]} ${day}`;
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (timestamp >= midnight) return date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  if (timestamp >= midnight - 24 * 60 * 60 * 1000) return tx("Yesterday");
+  return date.toLocaleDateString(locale(), diffDays < 7 ? { weekday: "short" } : { day: "numeric", month: "short" });
 }
 
 function truncate(text: string, max: number): string {
@@ -62,7 +51,7 @@ export default function HistoryScreen() {
           }}
           style={styles.headerBtn}
           activeOpacity={0.7}
-          accessibilityLabel="New conversation"
+          accessibilityLabel={tx("New conversation")}
           hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
         >
           <Text style={styles.headerBtnText}>+</Text>
@@ -92,11 +81,11 @@ export default function HistoryScreen() {
   };
 
   const handleDelete = (conv: ConversationWithPreview) => {
-    const title = conv.title || "this conversation";
-    Alert.alert("Delete", `Delete "${title}"?`, [
-      { text: "Cancel", style: "cancel" },
+    const title = conv.title || tx("this conversation");
+    Alert.alert(tx("Delete"), tx("Delete \"{0}\"?", title), [
+      { text: tx("Cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: tx("Delete"),
         style: "destructive",
         onPress: async () => {
           await deleteAndSwitch(conv.id);
@@ -115,14 +104,14 @@ export default function HistoryScreen() {
         onPress={() => handleTap(item)}
         onLongPress={() => handleDelete(item)}
         activeOpacity={0.7}
-        accessibilityHint="Long press to delete"
+        accessibilityHint={tx("Long press to delete")}
       >
         <View style={styles.cardTop}>
           <Text
             style={[styles.cardTitle, isActive && styles.cardTitleActive]}
             numberOfLines={1}
           >
-            {item.title || "New conversation"}
+            {item.title || tx("New conversation")}
           </Text>
           <Text style={styles.cardDate}>
             {formatRelativeDate(item.updatedAt)}
@@ -152,7 +141,7 @@ export default function HistoryScreen() {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyText}>No conversations yet</Text>
+            <Text style={styles.emptyText}>{tx("No conversations yet")}</Text>
           </View>
         }
       />

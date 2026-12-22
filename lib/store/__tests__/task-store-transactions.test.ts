@@ -19,6 +19,8 @@ jest.mock("../../storage/database", () => ({
   deleteTask: jest.fn(),
   updateTaskDetails: jest.fn(),
   rollTaskForward: jest.fn(),
+  logFinished: jest.fn(async () => {}),
+  unlogFinished: jest.fn(async () => {}),
 }));
 jest.mock("../../native/reminders", () => ({ cancelLocalReminder: jest.fn(), scheduleLocalReminder: jest.fn() }));
 jest.mock("uuid", () => ({ v4: () => "generated-task-id" }));

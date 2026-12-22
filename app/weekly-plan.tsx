@@ -13,6 +13,7 @@ import { useTaskStore } from "../lib/store/task-store";
 import { reviewWeek } from "../lib/planner/weekly-ai";
 import { carryOverTasks, dueToMs, isoDay, planAsText, type PlannedTask, type WeeklyReview } from "../lib/planner/weekly";
 import { addDays, startOfDay } from "../lib/planner/schedule";
+import { locale, tx } from "../lib/ui/tr";
 import { colors, spacing, typography } from "../lib/theme";
 
 type Step = "draft" | "review" | "done";
@@ -24,7 +25,7 @@ const SOURCE_TEXT: Record<WeeklyReview["source"], string> = {
   rules: "No AI model was available, so your plan was split into tasks as written. The goal check needs a phone model or an online model.",
 };
 
-const dayChip = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+const dayChip = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(locale(), { weekday: "short", day: "numeric" });
 
 export default function WeeklyPlanScreen() {
   const router = useRouter();
@@ -86,15 +87,15 @@ export default function WeeklyPlanScreen() {
         setCreated(n);
         setStep("done");
       } catch {
-        Alert.alert("Not everything was saved", `${n} of ${toCreate.length} tasks were created. Please check Plan and try the rest again.`);
+        Alert.alert(tx("Not everything was saved"), tx("{0} of {1} tasks were created. Please check Plan and try the rest again.", n, toCreate.length));
       } finally {
         setBusy(false);
       }
     };
     if (drops.length === 0) return run();
-    Alert.alert(`Let go of ${drops.length} old ${drops.length === 1 ? "task" : "tasks"}?`, "They will be deleted. This can't be undone.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Create and let go", style: "destructive", onPress: () => void run() },
+    Alert.alert(tx("Let go of {0} old {1}?", drops.length, drops.length === 1 ? "task" : "tasks"), tx("They will be deleted. This can't be undone."), [
+      { text: tx("Cancel"), style: "cancel" },
+      { text: tx("Create and let go"), style: "destructive", onPress: () => void run() },
     ]);
   };
 
@@ -102,11 +103,11 @@ export default function WeeklyPlanScreen() {
     return (
       <GlassScreen>
         <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.lg }]}>
-          <Text style={kit.h1} accessibilityRole="header">Your week is planned</Text>
-          <Text style={kit.sub}>{created} {created === 1 ? "task" : "tasks"} added{carry.length ? `, ${carry.filter((t) => carryChoice[t.id] === "keep").length} carried over` : ""}. Start with one small step.</Text>
-          <Button label="See my week in Plan" icon="calendar" onPress={() => router.replace("/tasks")} />
-          <Button label="Also send to another task app" kind="secondary" icon="share-outline" onPress={share} />
-          <Button label="Back to Today" kind="quiet" onPress={() => router.replace("/")} />
+          <Text style={kit.h1} accessibilityRole="header">{tx("Your week is planned")}</Text>
+          <Text style={kit.sub}>{created} {created === 1 ? "task" : "tasks"} {tx("added")}{carry.length ? tx(", {0} carried over", carry.filter((t) => carryChoice[t.id] === "keep").length) : ""}{tx(". Start with one small step.")}</Text>
+          <Button label={tx("See my week in Plan")} icon="calendar" onPress={() => router.replace("/tasks")} />
+          <Button label={tx("Also send to another task app")} kind="secondary" icon="share-outline" onPress={share} />
+          <Button label={tx("Back to Today")} kind="quiet" onPress={() => router.replace("/")} />
         </ScrollView>
       </GlassScreen>
     );
@@ -116,18 +117,18 @@ export default function WeeklyPlanScreen() {
     return (
       <GlassScreen>
         <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.md }]} keyboardShouldPersistTaps="handled">
-          <Text style={kit.muted}>{SOURCE_TEXT[review.source]}</Text>
+          <Text style={kit.muted}>{tx(SOURCE_TEXT[review.source])}</Text>
 
           {review.flags.length > 0 && (
             <Card style={[styles.flagCard, { gap: spacing.md }]}>
-              <Text style={styles.cardTitle}>Worth a second look</Text>
+              <Text style={styles.cardTitle}>{tx("Worth a second look")}</Text>
               {review.flags.map((f) => (
                 <View key={f.item} style={{ gap: 4 }}>
                   <Text style={[kit.body, { fontWeight: "600" }]}>{f.item}</Text>
                   <Text style={kit.muted}>{f.reason}</Text>
                   <View style={kit.chips}>
-                    <Chip label="Remove from plan" onPress={() => removeMatching(f.item)} />
-                    <Chip label="Keep it" selected onPress={() => {}} />
+                    <Chip label={tx("Remove from plan")} onPress={() => removeMatching(f.item)} />
+                    <Chip label={tx("Keep it")} selected onPress={() => {}} />
                   </View>
                 </View>
               ))}
@@ -136,12 +137,12 @@ export default function WeeklyPlanScreen() {
 
           {(review.goalUpdate || newProjects.length > 0) && !goalSaved && (
             <Card style={{ gap: spacing.sm }}>
-              <Text style={styles.cardTitle}>Update your goals?</Text>
+              <Text style={styles.cardTitle}>{tx("Update your goals?")}</Text>
               {review.goalUpdate && <Text style={kit.body}>{review.goalUpdate}</Text>}
-              {newProjects.length > 0 && <Text style={kit.muted}>New projects in this plan: {newProjects.join(", ")}</Text>}
+              {newProjects.length > 0 && <Text style={kit.muted}>{tx("New projects in this plan:")} {newProjects.join(", ")}</Text>}
               <View style={kit.chips}>
                 <Chip
-                  label="Save to my goals"
+                  label={tx("Save to my goals")}
                   onPress={() => {
                     if (review.goalUpdate) prefs.goalsText = `${prefs.goalsText.trim()}\n- ${review.goalUpdate}`.trim();
                     prefs.projects = [...prefs.projects, ...newProjects];
@@ -149,12 +150,12 @@ export default function WeeklyPlanScreen() {
                     setGoalSaved(true);
                   }}
                 />
-                <Chip label="Not now" onPress={() => setGoalSaved(true)} />
+                <Chip label={tx("Not now")} onPress={() => setGoalSaved(true)} />
               </View>
             </Card>
           )}
 
-          <SectionTitle>{`New tasks (${toCreate.length})`}</SectionTitle>
+          <SectionTitle>{tx("New tasks ({0})", toCreate.length)}</SectionTitle>
           {rows.map((r, i) => (
             <Card key={i} style={{ gap: spacing.sm }}>
               <View style={styles.rowTop}>
@@ -163,40 +164,40 @@ export default function WeeklyPlanScreen() {
                   onChangeText={(t) => update(i, { task: t })}
                   style={[kit.input, { flex: 1 }]}
                   maxLength={200}
-                  accessibilityLabel={`Task ${i + 1}`}
+                  accessibilityLabel={tx("Task {0}", i + 1)}
                 />
-                <TouchableOpacity onPress={() => setRows((all) => all.filter((_, j) => j !== i))} accessibilityRole="button" accessibilityLabel={`Remove task ${i + 1}`} style={styles.iconBtn}>
+                <TouchableOpacity onPress={() => setRows((all) => all.filter((_, j) => j !== i))} accessibilityRole="button" accessibilityLabel={tx("Remove task {0}", i + 1)} style={styles.iconBtn}>
                   <Ionicons name="close-circle-outline" size={24} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollChips}>
-                <Text style={styles.label}>Project</Text>
-                <Chip label="None" selected={!r.project} onPress={() => update(i, { project: null })} />
+                <Text style={styles.label}>{tx("Project")}</Text>
+                <Chip label={tx("None")} selected={!r.project} onPress={() => update(i, { project: null })} />
                 {[...projects, ...(r.project && !projects.includes(r.project) ? [r.project] : [])].map((p) => (
                   <Chip key={p} label={p} selected={r.project === p} onPress={() => update(i, { project: p })} />
                 ))}
               </ScrollView>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scrollChips}>
-                <Text style={styles.label}>Due</Text>
-                <Chip label="No date" selected={!r.due} onPress={() => update(i, { due: null })} />
+                <Text style={styles.label}>{tx("Due")}</Text>
+                <Chip label={tx("No date")} selected={!r.due} onPress={() => update(i, { due: null })} />
                 {[...days, ...(r.due && !days.includes(r.due) ? [r.due] : [])].map((d) => (
                   <Chip key={d} label={dayChip(d)} selected={r.due === d} onPress={() => update(i, { due: d })} />
                 ))}
               </ScrollView>
             </Card>
           ))}
-          <Button label="Add a task" kind="secondary" icon="add" onPress={() => setRows((all) => [...all, { project: null, task: "", due: null }])} />
+          <Button label={tx("Add a task")} kind="secondary" icon="add" onPress={() => setRows((all) => [...all, { project: null, task: "", due: null }])} />
 
           {carry.length > 0 && (
             <>
-              <SectionTitle>{`Carrying over from last week (${carry.length})`}</SectionTitle>
+              <SectionTitle>{tx("Carrying over from last week ({0})", carry.length)}</SectionTitle>
               {carry.map((t) => (
                 <Card key={t.id} style={{ gap: spacing.sm }}>
                   <Text style={kit.body}>{t.title}</Text>
                   {t.project && <Text style={kit.muted}>{t.project}</Text>}
                   <View style={kit.chips}>
                     {(["keep", "done", "drop"] as CarryChoice[]).map((c) => (
-                      <Chip key={c} label={c === "keep" ? "Keep" : c === "done" ? "Already done" : "Let go"} selected={carryChoice[t.id] === c} onPress={() => setCarryChoice((all) => ({ ...all, [t.id]: c }))} />
+                      <Chip key={c} label={c === "keep" ? tx("Keep") : c === "done" ? tx("Already done") : tx("Let go")} selected={carryChoice[t.id] === c} onPress={() => setCarryChoice((all) => ({ ...all, [t.id]: c }))} />
                     ))}
                   </View>
                 </Card>
@@ -205,14 +206,14 @@ export default function WeeklyPlanScreen() {
           )}
 
           <Button
-            label={busy ? "Creating…" : `Create ${toCreate.length} ${toCreate.length === 1 ? "task" : "tasks"}`}
+            label={busy ? tx("Creating…") : tx("Create {0} {1}", toCreate.length, toCreate.length === 1 ? "task" : "tasks")}
             icon="checkmark-done"
             onPress={approve}
             disabled={busy || (toCreate.length === 0 && Object.values(carryChoice).every((c) => c === "keep"))}
             style={{ marginTop: spacing.lg }}
           />
-          <Button label="Send to another task app" kind="secondary" icon="share-outline" onPress={share} disabled={toCreate.length === 0} />
-          <Button label="Change my plan" kind="quiet" onPress={() => setStep("draft")} />
+          <Button label={tx("Send to another task app")} kind="secondary" icon="share-outline" onPress={share} disabled={toCreate.length === 0} />
+          <Button label={tx("Change my plan")} kind="quiet" onPress={() => setStep("draft")} />
         </ScrollView>
       </GlassScreen>
     );
@@ -221,13 +222,13 @@ export default function WeeklyPlanScreen() {
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.md }]} keyboardShouldPersistTaps="handled">
-        <Text style={kit.h1} accessibilityRole="header">What's your plan for the week?</Text>
-        <Text style={kit.sub}>Talk it through roughly. We'll check it against your goals and turn it into tasks you approve.</Text>
+        <Text style={kit.h1} accessibilityRole="header">{tx("What's your plan for the week?")}</Text>
+        <Text style={kit.sub}>{tx("Talk it through roughly. We'll check it against your goals and turn it into tasks you approve.")}</Text>
 
         {!goals.trim() && (
           <Card style={{ gap: spacing.sm }}>
-            <Text style={kit.body}>You haven't written your goals yet. Without them there is nothing to check the plan against.</Text>
-            <Button label="Add my goals" kind="secondary" onPress={() => router.push("/goals")} />
+            <Text style={kit.body}>{tx("You haven't written your goals yet. Without them there is nothing to check the plan against.")}</Text>
+            <Button label={tx("Add my goals")} kind="secondary" onPress={() => router.push("/goals")} />
           </Card>
         )}
 
@@ -235,20 +236,20 @@ export default function WeeklyPlanScreen() {
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={"e.g. Finish the thesis literature review by Friday, call mum, run on Wednesday, fix the login bug tomorrow…"}
+            placeholder={tx("e.g. Finish the thesis literature review by Friday, call mum, run on Wednesday, fix the login bug tomorrow…")}
             placeholderTextColor={colors.textPlaceholder}
             style={[kit.input, { flex: 1, minHeight: 200, textAlignVertical: "top" }]}
             multiline
             maxLength={6000}
-            accessibilityLabel="My rough plan for the week"
+            accessibilityLabel={tx("My rough plan for the week")}
           />
           <VoiceButton onTranscript={(t) => setDraft((d) => (d ? `${d} ${t}` : t))} />
         </View>
-        {carry.length > 0 && <Text style={kit.muted}>{carry.length} open {carry.length === 1 ? "task" : "tasks"} from last week will be shown separately.</Text>}
+        {carry.length > 0 && <Text style={kit.muted}>{carry.length} {tx("open")} {carry.length === 1 ? "task" : "tasks"} {tx("from last week will be shown separately.")}</Text>}
 
-        <Button label={busy ? "Checking against your goals…" : "Check my plan"} icon="sparkles-outline" onPress={check} disabled={busy || draft.trim().length < 3} />
+        <Button label={busy ? tx("Checking against your goals…") : tx("Check my plan")} icon="sparkles-outline" onPress={check} disabled={busy || draft.trim().length < 3} />
         {busy && <ActivityIndicator color={colors.accent} />}
-        <Button label="Edit my goals" kind="quiet" onPress={() => router.push("/goals")} />
+        <Button label={tx("Edit my goals")} kind="quiet" onPress={() => router.push("/goals")} />
       </ScrollView>
     </GlassScreen>
   );

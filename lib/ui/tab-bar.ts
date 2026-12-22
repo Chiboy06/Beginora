@@ -3,8 +3,8 @@
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-export const TAB_BAR_HEIGHT = 64;
-export const TAB_BAR_GAP = 10;
+export const TAB_BAR_HEIGHT = 66;
+export const TAB_BAR_GAP = 14;
 
 // Space from the bottom of the screen to the top of the bar.
 export function useTabBarSpace(): number {

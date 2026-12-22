@@ -9,6 +9,7 @@ import { downloadModel, MODELS_DIR } from "../models/download-manager";
 import { resolveUrl } from "../models/hf-client";
 import { prefs } from "../store/prefs";
 import { onlineSettings, remoteGenerate } from "./remote-engine";
+import { tx } from "../ui/tr";
 
 // SmolVLM 500M (Apache-2.0): about 437 MB plus a 109 MB image projector.
 export const VISION_MODEL = {
@@ -112,7 +113,7 @@ export function readImage(uri: string, prompt: string): Promise<{ text: string; 
     }
     throw new Error(
       errors[0] ??
-        "To read pictures, download the vision model in Study > Settings, or turn on an online model that accepts images.",
+        tx("To read pictures, download the picture model in Settings > Assistant, or turn on an online model that accepts images."),
     );
   };
   // One picture at a time: two vision contexts would not fit in memory.

@@ -6,6 +6,7 @@
 import * as SecureStore from "expo-secure-store";
 import { prefs } from "../store/prefs";
 import type { CompletionMessage, CompletionResult } from "./llm-engine";
+import { tx } from "../ui/tr";
 
 const KEY_NAME = "online_api_key";
 const TIMEOUT_MS = 20_000;
@@ -23,7 +24,7 @@ export async function setOnlineKey(key: string): Promise<void> {
 // Plain http is allowed only on this phone or the home network (LM Studio,
 // Ollama); anything on the internet must use https so the key is encrypted.
 function isLocalHost(host: string): boolean {
-  return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host.endsWith(".local");
+  return /^(localhost|(127|10)(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})$/.test(host) || host.endsWith(".local");
 }
 
 // The full chat-completions URL for a base URL, or null when it is unsafe or invalid.
@@ -71,8 +72,8 @@ export async function remoteGenerate(
   settings?: OnlineSettings,
 ): Promise<CompletionResult> {
   const s = settings ?? (await onlineSettings());
-  if (!s.url) throw new OnlineError("The online model address is missing or not https.");
-  if (!s.model) throw new OnlineError("No online model name is set.");
+  if (!s.url) throw new OnlineError(tx("The online model address is missing or not https."));
+  if (!s.model) throw new OnlineError(tx("No online model name is set."));
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -95,7 +96,7 @@ export async function remoteGenerate(
       signal: controller.signal,
     });
   } catch {
-    throw new OnlineError(controller.signal.aborted ? "The online model took too long to answer." : "No internet connection to the online model.");
+    throw new OnlineError(controller.signal.aborted ? tx("The online model took too long to answer.") : tx("No internet connection to the online model."));
   } finally {
     clearTimeout(timer);
   }
@@ -106,10 +107,10 @@ export async function remoteGenerate(
   } catch {}
   if (!res.ok) {
     const reason = typeof data?.error?.message === "string" ? data.error.message : `HTTP ${res.status}`;
-    throw new OnlineError(res.status === 401 || res.status === 403 ? "The API key was refused." : `The online model said: ${reason.slice(0, 160)}`);
+    throw new OnlineError(res.status === 401 || res.status === 403 ? tx("The API key was refused.") : tx("The online model said: {0}", reason.slice(0, 160)));
   }
   const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== "string") throw new OnlineError("The online model sent an answer Beginora could not read.");
+  if (typeof text !== "string") throw new OnlineError(tx("The online model sent an answer Beginora could not read."));
   return {
     text,
     reasoningContent: "",

@@ -14,6 +14,9 @@ const SCREENS: { words: RegExp; route: string; label: string }[] = [
   { words: /^(today|home|my day)$/, route: "/", label: "Today" },
   { words: /^(tasks?|my tasks|task list|plan|planner|my plan)$/, route: "/tasks", label: "your plan" },
   { words: /^(talk|chat)$/, route: "/talk", label: "Talk" },
+  { words: /^(rest|take a (break|rest)|pausa)$/, route: "/rest", label: "a short rest" },
+  { words: /^(pond|my pond|you|stagno)$/, route: "/you", label: "your pond" },
+  { words: /^(what i noticed|insights)$/, route: "/noticed", label: "what I noticed" },
   { words: /^(journal|my journal|diary|moods?|mood tracker|my mood)$/, route: "/journal", label: "your journal" },
   { words: /^((a )?new journal entry|journal entry)$/, route: "/journal/new", label: "a new journal entry" },
   { words: /^(routines?|my routines|routine library)$/, route: "/routines", label: "your routines" },
@@ -25,14 +28,15 @@ const SCREENS: { words: RegExp; route: string; label: string }[] = [
   { words: /^(memory|memories)$/, route: "/memory", label: "your memories" },
   { words: /^(online model|api key)$/, route: "/online-ai", label: "Online model" },
   { words: /^(telegram)$/, route: "/telegram", label: "Telegram" },
-  { words: /^(settings?)$/, route: "/settings", label: "Settings" },
+  { words: /^(settings?|impostazioni)$/, route: "/settings", label: "Settings" },
   { words: /^(permissions?|connections?)$/, route: "/connectors", label: "Permissions" },
   { words: /^(models?)$/, route: "/models", label: "Models" },
   { words: /^(calendar|my calendar)$/, route: "/calendar", label: "your calendar" },
   { words: /^(history|conversations?|old chats?)$/, route: "/history", label: "your conversations" },
   { words: /^(documents?|files?)$/, route: "/documents", label: "Documents" },
   { words: /^(new task|add (a )?task)$/, route: "/task/new", label: "a new task" },
-  { words: /^(study|study mode|timetable|my timetable|lectures?|classes)$/, route: "/study", label: "Study" },
+  { words: /^(study|study mode|classes|studio)$/, route: "/study", label: "Study" },
+  { words: /^(timetable|my timetable|lectures?|lecture calendar)$/, route: "/study/timetable", label: "your timetable" },
   { words: /^(courses?|my courses|semesters?)$/, route: "/study/courses", label: "your courses" },
   { words: /^(add (my )?timetable|import (my )?timetable)$/, route: "/study/import", label: "Add timetable" },
   { words: /^(exam plan|exam prep|plan my exams?|plan my exam prep|study plan)$/, route: "/study/plan", label: "the exam plan" },
@@ -49,9 +53,9 @@ const COURSE = /^(?:open|show(?: me)?|go to|log an? practice(?: session)? for|pr
 // "add my lecture CSC201 Mondays 8 to 10": straight to the timetable review.
 const ADD_CLASS = /^(?:add|put|set|save)\b.*\b(?:lectures?|class(?:es)?|labs?|practicals?|tutorials?|timetable)\b/i;
 
-const YES = /^(yes|yeah|yep|yup|sure|ok|okay|confirm|do it|go ahead|please do|sounds good)\b/i;
-const NO = /^(no|nope|cancel|don'?t|do not|never ?mind|not now)\b/i;
-const STOP = /^(stop|stop listening|goodbye|bye|exit|that'?s all|end)\.?$/i;
+const YES = /^(yes|yeah|yep|yup|sure|ok|okay|confirm|do it|go ahead|please do|sounds good|sì|si|certo|va bene|procedi)(?![\p{L}])/iu;
+const NO = /^(no|nope|cancel|don'?t|do not|never ?mind|not now|annulla|non ora|non farlo)\b/i;
+const STOP = /^(stop|stop listening|goodbye|bye|exit|that'?s all|end|basta|fermati|ciao)\.?$/i;
 
 // pendingConfirmation: an action (alarm, text, reminder) is waiting for approval.
 export function interpretVoice(text: string, pendingConfirmation: boolean): VoiceIntent {

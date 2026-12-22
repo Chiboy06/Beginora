@@ -1,4 +1,4 @@
-// The error log with spaced review, the daily "Error log & plan tomorrow"
+// The error log with spaced review, the daily "Mistakes to retry"
 // and the "Weekly review": errors due today, the formula sheets that go with
 // them, tomorrow's blocks, and (weekly) how the week went per course.
 
@@ -13,6 +13,7 @@ import { accuracyOf, nextReview, rankWeakness } from "../../lib/study/score";
 import { addDaysKey, expand, toDateKey, nowMs } from "../../lib/study/recurrence";
 import { prefs } from "../../lib/store/prefs";
 import type { Block, Course, Mark, StudyError, StudyEvent, StudyNote } from "../../lib/study/types";
+import { locale, tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 interface WeekRow { id: string; code: string; minutes: number; marked: number; accuracy: number | null; added: number; resolved: number; why: string }
@@ -96,51 +97,51 @@ export default function ReviewScreen() {
 
   return (
     <GlassScreen>
-      <Stack.Screen options={{ title: weekly ? "Weekly review" : courseId ? `${code(courseId)} errors` : "Error log & plan tomorrow" }} />
+      <Stack.Screen options={{ title: weekly ? tx("Weekly review") : courseId ? tx("{0} errors", code(courseId)) : tx("Mistakes to retry") }} />
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
         {weekly && (
           <>
-            <SectionTitle>Your week</SectionTitle>
-            {week.length === 0 && <Text style={kit.muted}>No courses yet.</Text>}
+            <SectionTitle>{tx("Your week")}</SectionTitle>
+            {week.length === 0 && <Text style={kit.muted}>{tx("No courses yet.")}</Text>}
             {week.map((w, i) => (
               <Card key={w.id} style={{ gap: 2 }}>
-                <Text style={styles.title}>{i === 0 && w.why ? "Weakest: " : ""}{w.code}</Text>
+                <Text style={styles.title}>{i === 0 && w.why ? tx("Weakest: ") : ""}{w.code}</Text>
                 <Text style={kit.muted}>
-                  {w.minutes} min logged · {w.marked} questions marked{w.accuracy !== null ? ` (${Math.round(w.accuracy * 100)}%)` : ""} · {w.added} new errors · {w.resolved} errors fixed so far
+                  {w.minutes} {tx("min logged ·")} {w.marked} {tx("questions marked")}{w.accuracy !== null ? ` (${Math.round(w.accuracy * 100)}%)` : ""} · {w.added} {tx("new errors ·")} {w.resolved} {tx("errors fixed so far")}
                 </Text>
-                {w.why ? <Text style={kit.muted}>Why: {w.why}.</Text> : null}
+                {w.why ? <Text style={kit.muted}>{tx("Why:")} {w.why}.</Text> : null}
               </Card>
             ))}
-            <Button label="Plan the coming weeks" kind="secondary" icon="calendar-outline" onPress={() => router.push("/study/plan")} />
+            <Button label={tx("Plan the coming weeks")} kind="secondary" icon="calendar-outline" onPress={() => router.push("/study/plan")} />
           </>
         )}
 
-        <SectionTitle>{`Due for review (${due.length})`}</SectionTitle>
-        <Text style={kit.muted}>Say the answer or fix in your head, then check. Reviews follow your {prefs.studyReviewMode === "fixed" ? "fixed 1, 3, 7, 14, 30-day" : "adaptive"} schedule.</Text>
-        {due.length === 0 && <Text style={kit.muted}>Nothing due.</Text>}
+        <SectionTitle>{tx("Due for review ({0})", due.length)}</SectionTitle>
+        <Text style={kit.muted}>{tx("Say the answer or fix in your head, then check.")}</Text>
+        {due.length === 0 && <Text style={kit.muted}>{tx("Nothing due.")}</Text>}
         {due.map((e) => (
           <Card key={e.id} style={{ gap: spacing.sm }}>
             <Text style={kit.fieldLabel}>{code(e.courseId)}{e.topic ? ` · ${e.topic}` : ""}</Text>
             <Text style={styles.text}>{e.text}</Text>
             {shown === e.id ? (
               <View style={styles.row}>
-                <Button label="Missed" kind="secondary" onPress={() => void mark(e, "missed")} style={styles.flex} />
-                <Button label="Partly" kind="secondary" onPress={() => void mark(e, "partly")} style={styles.flex} />
-                <Button label="Got it" onPress={() => void mark(e, "got")} style={styles.flex} />
+                <Button label={tx("Missed")} kind="secondary" onPress={() => void mark(e, "missed")} style={styles.flex} />
+                <Button label={tx("Partly")} kind="secondary" onPress={() => void mark(e, "partly")} style={styles.flex} />
+                <Button label={tx("Got it")} onPress={() => void mark(e, "got")} style={styles.flex} />
               </View>
             ) : (
-              <Button label="I've tried it" kind="secondary" onPress={() => setShown(e.id)} />
+              <Button label={tx("I've tried it")} kind="secondary" onPress={() => setShown(e.id)} />
             )}
           </Card>
         ))}
 
         {sheets.length > 0 && (
           <>
-            <SectionTitle>Formula sheets</SectionTitle>
+            <SectionTitle>{tx("Formula sheets")}</SectionTitle>
             {sheets.map((n) => (
               <TouchableOpacity key={n.id} onPress={() => router.push(`/study/note?id=${n.id}`)} style={styles.item} accessibilityRole="button">
                 <Ionicons name="calculator-outline" size={22} color={colors.accent} />
-                <Text style={[styles.text, styles.flex]}>{code(n.courseId)} · {n.title || "Formula sheet"}</Text>
+                <Text style={[styles.text, styles.flex]}>{code(n.courseId)} · {n.title || tx("Formula sheet")}</Text>
               </TouchableOpacity>
             ))}
           </>
@@ -148,8 +149,8 @@ export default function ReviewScreen() {
 
         {!courseId && (
           <>
-            <SectionTitle action={{ label: "Add block", onPress: () => router.push(`/study/event?date=${addDaysKey(toDateKey(new Date()), 1)}`) }}>Plan tomorrow</SectionTitle>
-            {tomorrow.length === 0 && <Text style={kit.muted}>Nothing planned for tomorrow yet.</Text>}
+            <SectionTitle action={{ label: tx("Add block"), onPress: () => router.push(`/study/event?date=${addDaysKey(toDateKey(new Date()), 1)}`) }}>{tx("Plan tomorrow")}</SectionTitle>
+            {tomorrow.length === 0 && <Text style={kit.muted}>{tx("Nothing planned for tomorrow yet.")}</Text>}
             {tomorrow.map(({ block, ev }) => (
               <TouchableOpacity key={`${block.eventId}${block.startMs}`} onPress={() => router.push(`/study/event?id=${ev.id}&date=${block.date}`)} style={styles.item} accessibilityRole="button">
                 <Text style={styles.time}>{block.start}</Text>
@@ -159,25 +160,25 @@ export default function ReviewScreen() {
           </>
         )}
 
-        <SectionTitle>Log an error</SectionTitle>
+        <SectionTitle>{tx("Log an error")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
           <View style={kit.chips}>
             {courses.map((c) => (
               <Chip key={c.id} label={c.code} selected={pick === c.id} onPress={() => setPick(c.id)} />
             ))}
           </View>
-          <TextInput value={text} onChangeText={setText} placeholder="What went wrong, or the concept to fix" placeholderTextColor={colors.textPlaceholder} style={kit.input} multiline accessibilityLabel="Error" />
-          <Button label="Add to error log" kind="secondary" onPress={() => void add()} disabled={!text.trim() || !pick} />
+          <TextInput value={text} onChangeText={setText} placeholder={tx("What went wrong, or the concept to fix")} placeholderTextColor={colors.textPlaceholder} style={kit.input} multiline accessibilityLabel={tx("Error")} />
+          <Button label={tx("Add to error log")} kind="secondary" onPress={() => void add()} disabled={!text.trim() || !pick} />
         </Card>
 
         {later.length > 0 && (
           <>
-            <SectionTitle>{`Coming up (${later.length})`}</SectionTitle>
+            <SectionTitle>{tx("Coming up ({0})", later.length)}</SectionTitle>
             {later.map((e) => (
               <View key={e.id} style={styles.item}>
                 <Text style={[styles.text, styles.flex]} numberOfLines={2}>{code(e.courseId)} · {e.text}</Text>
-                <Text style={kit.muted}>{new Date(e.dueAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</Text>
-                <TouchableOpacity onPress={() => void deleteError(e.id).then(load)} accessibilityRole="button" accessibilityLabel="Delete error" style={styles.icon}>
+                <Text style={kit.muted}>{new Date(e.dueAt).toLocaleDateString(locale(), { day: "numeric", month: "short" })}</Text>
+                <TouchableOpacity onPress={() => void deleteError(e.id).then(load)} accessibilityRole="button" accessibilityLabel={tx("Delete error")} style={styles.icon}>
                   <Ionicons name="close" size={18} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
@@ -196,5 +197,5 @@ const styles = StyleSheet.create({
   text: { ...typography.body, color: colors.textPrimary },
   time: { ...typography.footnote, color: colors.textSecondary, width: 48 },
   item: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.md, minHeight: 52 },
-  icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  icon: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
 });

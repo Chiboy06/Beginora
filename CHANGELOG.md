@@ -5,6 +5,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.2.21] — New look, working uploads, spoken journal, Italian
+
+### Added
+- **New design** on every main screen: gradients, water and stepping stones, glass on floating controls, motion that stops when the phone asks for less.
+- **File progress.** A file shows copying, reading (page by page) and indexing, can be paused, and carries on after the app closes.
+- **Topics and flashcards from files.** Topics are found when a file is added. Cards are made from a file, some topics or the whole course, and each is saved as it is made.
+- **How to use Beginora:** a set-up checklist that ticks itself, and short answers. On Today until it is done or hidden, always in Settings.
+- **You:** a pond that grows with finished steps and never shrinks, moods, "What I noticed", goals with milestones.
+- **Spoken journal.** Talk, and it is written down and given a face from your words. You confirm both.
+- **Week, month and year** in Plan. A 30-second rest game.
+- **Printed text in photos** (such as a timetable) is read on the phone without a download.
+- **Speed test** that picks the fastest number of processor threads.
+- **Privacy policy, open source licences,** and a way to report a bad answer.
+- **Italian** on every screen except diagnostics. Some spoken replies and the built-in routines are still English.
+
+### Changed
+- Settings moved out of the tab bar into six short pages.
+- Asking about your files, directions and phone numbers is recognised without a model, also in Italian.
+
+### Fixed
+- The microphone was blocked in the built app.
+- The crisis check missed direct wording such as "I want to die".
+- Data could be lost when two saves overlapped.
+- Choosing Italian did not change most text.
+- A reply could appear in the wrong chat, a double tap could send twice, and an error could leave chat stuck.
+- The reader spun forever on a file with no text.
+- The walk-through kept talking after you left it.
+- Telegram messages could be lost on a bad connection.
+
+### Removed
+- The floating bubble over other apps, and the permission it needed. The contact-editing permission.
+
 ## [0.2.20] — Study: course files, chat, quizzes, calendar and backup
 
 ### Added

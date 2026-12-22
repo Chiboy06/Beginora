@@ -1,4 +1,4 @@
-import { Stack, useRouter } from "expo-router";
+import { Stack, useRouter, type ErrorBoundaryProps } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -22,23 +22,41 @@ import { useTaskStore } from "../lib/store/task-store";
 import { useOnboardingStore } from "../lib/store/onboarding-store";
 import { prefs } from "../lib/store/prefs";
 import { unloadEmbeddingModel, isEmbeddingLoaded } from "../lib/llm/embed-engine";
+import { runImports } from "../lib/documents/importer";
 import { startBeginoraService, stopBeginoraService } from "../lib/native/vesta-service";
 import { disableMcpServer } from "../lib/mcp/mcp-lifecycle";
-import { FloatingBubble } from "../components/FloatingBubble";
 import { applyDownloadedAppUpdate, checkForAppUpdate } from "../lib/updates/update-service";
 import { STARTUP_READY_TIMEOUT_MS, startStartupTask, waitForStartupTasks } from "../lib/startup/startup-readiness";
 import { createNativeSplashHideController } from "../lib/startup/native-splash";
 import { startTelegramBot, stopTelegramBot } from "../lib/telegram/telegram-runner";
 import { setCheckInsScheduled } from "../lib/focus/background-check-ins";
 import { smsUrl } from "../lib/native/communication";
-import { colors, isDark, spacing, typography } from "../lib/theme";
+import { Button, kit } from "../components/Kit";
+import { tr, tx } from "../lib/ui/tr";
+import { colors, fonts, isDark, spacing, typography } from "../lib/theme";
 
 // Keep Expo's default first-frame splash dismissal. A module-level manual hold
 // can strand the user on the native splash if this tree fails before mounting.
 
+// Anything a screen throws lands here instead of closing the app.
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => console.error("[screen]", error), [error]);
+  return (
+    <View style={styles.splash}>
+      <View style={{ gap: spacing.md, alignSelf: "stretch" }}>
+        <Text style={kit.h1} accessibilityRole="header">{tr("This screen stopped", "Questa schermata si è fermata")}</Text>
+        <Text style={kit.body}>{tr("Your tasks and notes are safe on this phone.", "Le tue attività e note sono al sicuro su questo telefono.")}</Text>
+        <Button label={tr("Try again", "Riprova")} onPress={() => void retry()} />
+        <Text style={kit.muted}>{error.message}</Text>
+      </View>
+    </View>
+  );
+}
+
 export default function RootLayout() {
   const router = useRouter();
   const init = useChatStore((s) => s.init);
+  useChatStore((s) => s.language); // titles follow the language
   const loadTasks = useTaskStore((s) => s.loadTasks);
   const onboardingDone = useOnboardingStore((s) => s.done);
   const modelLoaded = useChatStore((s) => s.modelLoaded);
@@ -89,12 +107,16 @@ export default function RootLayout() {
     }
   }, [modelLoaded]);
 
+  // Files that were still being read when the app closed carry on.
+  useEffect(() => {
+    if (ready) void runImports();
+  }, [ready]);
+
   // Release embedding model RAM when backgrounded — reloads lazily on next use
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "background") {
-        unloadEmbeddingModel().catch(() => {});
-      }
+      if (state === "background") unloadEmbeddingModel().catch(() => {});
+      if (state === "active") void runImports();
     });
     return () => sub.remove();
   }, []);
@@ -173,13 +195,13 @@ export default function RootLayout() {
         if (!alive || result.status !== "update_ready") return;
         promptShown = true;
         Alert.alert(
-          "Beginora update ready",
-          `${result.message} Your local tasks and plans stay on this device.`,
+          tr("Beginora update ready", "Aggiornamento pronto"),
+          tx("{0} Your local tasks and plans stay on this device.", result.message),
           [
-            { text: "Later", style: "cancel" },
+            { text: tr("Later", "Più tardi"), style: "cancel" },
             {
-              text: "Restart now",
-              onPress: () => { void applyDownloadedAppUpdate().catch(() => Alert.alert("Update", "Could not restart into the downloaded update.")); },
+              text: tr("Restart now", "Riavvia ora"),
+              onPress: () => { void applyDownloadedAppUpdate().catch(() => Alert.alert(tx("Update"), tx("Could not restart into the downloaded update."))); },
             },
           ],
         );
@@ -210,7 +232,7 @@ export default function RootLayout() {
         <StatusBar style={isDark ? "light" : "dark"} />
         <View style={styles.splashInner}>
           <Text style={styles.splashWordmark}>Beginora</Text>
-          <Text style={styles.splashTagline}>Getting your tasks ready…</Text>
+          <Text style={styles.splashTagline}>{tr("Getting your tasks ready…", "Preparo le tue attività…")}</Text>
           <ActivityIndicator size="large" color={colors.accent} style={styles.splashSpinner} />
         </View>
       </View>
@@ -226,9 +248,10 @@ export default function RootLayout() {
       <StatusBar style={isDark ? "light" : "dark"} />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: colors.surface },
+          headerStyle: { backgroundColor: colors.gradientTop },
           headerTintColor: colors.textPrimary,
-          headerTitleStyle: { fontWeight: "600", fontSize: 17 },
+          headerTitleStyle: { fontFamily: fonts.body, fontWeight: "600", fontSize: 17 },
+          headerBackButtonDisplayMode: "minimal",
           headerShadowVisible: false,
           contentStyle: { backgroundColor: colors.bg },
         }}
@@ -245,54 +268,73 @@ export default function RootLayout() {
           <Stack.Screen name="chat" options={{ headerShown: false }} />
 
           {/* Task screens */}
-          <Stack.Screen name="task/new" options={{ title: "New Task", presentation: "modal" }} />
-          <Stack.Screen name="task/[id]" options={{ title: "Task" }} />
-          <Stack.Screen name="task/focus" options={{ title: "Focus", presentation: "modal" }} />
-          <Stack.Screen name="calendar" options={{ title: "Calendar preparation", presentation: "modal" }} />
-          <Stack.Screen name="appointment/new" options={{ title: "Add appointment", presentation: "modal" }} />
-          <Stack.Screen name="email" options={{ title: "Email draft", presentation: "modal" }} />
-          <Stack.Screen name="capture" options={{ title: "Capture", presentation: "modal" }} />
-          <Stack.Screen name="task/edit" options={{ title: "Edit task", presentation: "modal" }} />
-          <Stack.Screen name="reset" options={{ title: "Reset my day" }} />
-          <Stack.Screen name="goals" options={{ title: "My goals" }} />
-          <Stack.Screen name="weekly-plan" options={{ title: "Plan my week" }} />
+          <Stack.Screen name="task/new" options={{ title: tr("New Task", "Nuova attività"), presentation: "modal" }} />
+          <Stack.Screen name="task/[id]" options={{ title: tr("Task", "Attività") }} />
+          <Stack.Screen name="task/focus" options={{ headerShown: false }} />
+          <Stack.Screen name="task/done" options={{ headerShown: false, animation: "fade" }} />
+          <Stack.Screen name="task/all" options={{ title: tr("All tasks", "Tutte le attività") }} />
+          <Stack.Screen name="rest" options={{ headerShown: false, animation: "fade" }} />
+          <Stack.Screen name="you" options={{ headerShown: false }} />
+          <Stack.Screen name="moods" options={{ title: tr("My month in faces", "Il mio mese in faccine") }} />
+          <Stack.Screen name="noticed" options={{ title: tr("What I noticed", "Cosa ho notato") }} />
+          <Stack.Screen name="goal" options={{ title: tr("Goal", "Obiettivo") }} />
+          <Stack.Screen name="calendar" options={{ title: tr("Calendar preparation", "Prepara il calendario"), presentation: "modal" }} />
+          <Stack.Screen name="appointment/new" options={{ title: tr("Add appointment", "Nuovo appuntamento"), presentation: "modal" }} />
+          <Stack.Screen name="email" options={{ title: tr("Email draft", "Bozza email"), presentation: "modal" }} />
+          <Stack.Screen name="capture" options={{ headerShown: false, presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="quick" options={{ title: tr("New task", "Nuova attività"), presentation: "modal" }} />
+          <Stack.Screen name="task/edit" options={{ title: tr("Edit task", "Modifica attività"), presentation: "modal" }} />
+          <Stack.Screen name="reset" options={{ title: tr("Reset my day", "Riparti da oggi") }} />
+          <Stack.Screen name="goals" options={{ title: tr("My goals", "I miei obiettivi") }} />
+          <Stack.Screen name="weekly-plan" options={{ title: tr("Plan my week", "Pianifica la settimana") }} />
 
           {/* Routines, mood and journal */}
-          <Stack.Screen name="routines/index" options={{ title: "Routines" }} />
-          <Stack.Screen name="routines/[id]" options={{ title: "Routine" }} />
-          <Stack.Screen name="journal/index" options={{ title: "Mood & journal" }} />
-          <Stack.Screen name="journal/new" options={{ title: "Journal entry", presentation: "modal" }} />
-          <Stack.Screen name="study/courses" options={{ title: "Courses" }} />
-          <Stack.Screen name="study/course" options={{ title: "Course" }} />
-          <Stack.Screen name="study/event" options={{ title: "Block" }} />
-          <Stack.Screen name="study/import" options={{ title: "Add timetable" }} />
-          <Stack.Screen name="study/day-types" options={{ title: "Day types" }} />
-          <Stack.Screen name="study/plan" options={{ title: "Exam plan" }} />
-          <Stack.Screen name="study/note" options={{ title: "Note" }} />
-          <Stack.Screen name="study/tutor" options={{ title: "Walk-through" }} />
-          <Stack.Screen name="study/cards" options={{ title: "Flashcards" }} />
-          <Stack.Screen name="study/practice" options={{ title: "Practice" }} />
-          <Stack.Screen name="study/review" options={{ title: "Error log" }} />
-          <Stack.Screen name="study/settings" options={{ title: "Study settings" }} />
-          <Stack.Screen name="study/chat" options={{ title: "Course chat" }} />
-          <Stack.Screen name="study/reader" options={{ title: "Reader" }} />
-          <Stack.Screen name="study/quiz" options={{ title: "Quiz" }} />
-          <Stack.Screen name="study/calendar-import" options={{ title: "Import from calendar" }} />
+          <Stack.Screen name="routines/index" options={{ title: tr("Routines", "Routine") }} />
+          <Stack.Screen name="routines/[id]" options={{ title: tr("Routine", "Routine") }} />
+          <Stack.Screen name="journal/index" options={{ title: tr("Mood & journal", "Umore e diario") }} />
+          <Stack.Screen name="journal/talk" options={{ title: tr("Journal", "Diario") }} />
+          <Stack.Screen name="journal/new" options={{ title: tr("Journal entry", "Pagina di diario"), presentation: "modal" }} />
+          <Stack.Screen name="study/timetable" options={{ title: tr("Timetable", "Orario") }} />
+          <Stack.Screen name="study/courses" options={{ title: tr("Courses", "Corsi") }} />
+          <Stack.Screen name="study/course" options={{ title: tr("Course", "Corso") }} />
+          <Stack.Screen name="study/event" options={{ title: tr("Block", "Blocco") }} />
+          <Stack.Screen name="study/import" options={{ title: tr("Add timetable", "Aggiungi orario") }} />
+          <Stack.Screen name="study/day-types" options={{ title: tr("Day types", "Tipi di giornata") }} />
+          <Stack.Screen name="study/plan" options={{ title: tr("Exam plan", "Piano esami") }} />
+          <Stack.Screen name="study/note" options={{ title: tr("Note", "Appunto") }} />
+          <Stack.Screen name="study/tutor" options={{ title: tr("Walk-through", "Spiegazione guidata") }} />
+          <Stack.Screen name="study/cards" options={{ title: tr("Flashcards", "Schede") }} />
+          <Stack.Screen name="study/practice" options={{ title: tr("Practice", "Esercizi") }} />
+          <Stack.Screen name="study/review" options={{ title: tr("Mistakes to retry", "Errori da riprovare") }} />
+          <Stack.Screen name="study/settings" options={{ title: tr("Study settings", "Impostazioni studio") }} />
+          <Stack.Screen name="study/chat" options={{ title: tr("Course chat", "Chat del corso") }} />
+          <Stack.Screen name="study/reader" options={{ title: tr("Reader", "Lettore") }} />
+          <Stack.Screen name="study/quiz" options={{ title: tr("Quiz", "Quiz") }} />
+          <Stack.Screen name="study/calendar-import" options={{ title: tr("Import from calendar", "Importa dal calendario") }} />
+
+          {/* Settings: a short list, then one page each */}
+          <Stack.Screen name="guide" options={{ title: tr("How to use Beginora", "Come usare Beginora") }} />
+          <Stack.Screen name="settings/index" options={{ title: tr("Settings", "Impostazioni") }} />
+          <Stack.Screen name="settings/assistant" options={{ title: tr("Assistant", "Assistente") }} />
+          <Stack.Screen name="settings/connections" options={{ title: tr("Connections", "Collegamenti") }} />
+          <Stack.Screen name="settings/nudges" options={{ title: tr("Reminders and nudges", "Promemoria e avvisi") }} />
+          <Stack.Screen name="settings/privacy" options={{ title: tr("Privacy and backup", "Privacy e backup") }} />
+          <Stack.Screen name="settings/advanced" options={{ title: tr("Advanced", "Avanzate") }} />
+          <Stack.Screen name="settings/policy" options={{ title: tr("Privacy policy", "Informativa sulla privacy") }} />
+          <Stack.Screen name="settings/licences" options={{ title: tr("Open source licences", "Licenze open source") }} />
 
           {/* Utility screens */}
-          <Stack.Screen name="connectors" options={{ title: "Permissions" }} />
-          <Stack.Screen name="history" options={{ title: "Conversations" }} />
-          <Stack.Screen name="models" options={{ title: "Models" }} />
-          <Stack.Screen name="documents" options={{ title: "Documents" }} />
-          <Stack.Screen name="diagnostics" options={{ title: "Diagnostics" }} />
-          <Stack.Screen name="memory" options={{ title: "Memory" }} />
-          <Stack.Screen name="online-ai" options={{ title: "Online model" }} />
-          <Stack.Screen name="telegram" options={{ title: "Telegram" }} />
-          <Stack.Screen name="mcp" options={{ title: "MCP Server" }} />
+          <Stack.Screen name="connectors" options={{ title: tr("Permissions", "Permessi") }} />
+          <Stack.Screen name="history" options={{ title: tr("Conversations", "Conversazioni") }} />
+          <Stack.Screen name="models" options={{ title: tr("Models", "Modelli") }} />
+          <Stack.Screen name="documents" options={{ title: tr("Documents", "Documenti") }} />
+          <Stack.Screen name="diagnostics" options={{ title: tr("Diagnostics", "Diagnostica") }} />
+          <Stack.Screen name="memory" options={{ title: tr("Memory", "Memorie") }} />
+          <Stack.Screen name="online-ai" options={{ title: tr("Online model", "Modello online") }} />
+          <Stack.Screen name="telegram" options={{ title: tr("Telegram", "Telegram") }} />
+          <Stack.Screen name="mcp" options={{ title: tr("MCP Server", "Server MCP") }} />
         </Stack.Protected>
       </Stack>
-      {/* In-app active-task overlay; background model service is opt-in from Settings. */}
-      {onboardingDone ? <FloatingBubble /> : null}
     </SafeAreaProvider>
   );
 }
