@@ -24,6 +24,7 @@ jest.mock("expo-speech-recognition", () => ({
     },
   },
 }));
+jest.mock("../../store/prefs", () => ({ prefs: { language: "en" } }));
 jest.mock("../../native/voice-input", () => ({ startVoiceRecognition: jest.fn(async () => ({ status: "success", text: "from pop-up" })) }));
 
 import { listen } from "../listen";

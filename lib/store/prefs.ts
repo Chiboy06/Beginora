@@ -51,6 +51,20 @@ export const prefs = {
     else storage.delete("pending_model_load");
   },
 
+  // Set-up steps the user ticked by hand, and whether Today still offers the guide.
+  get guideTicks(): string[] {
+    return (storage.getString("guide_ticks") ?? "").split(",").filter(Boolean);
+  },
+  set guideTicks(v: string[]) {
+    storage.set("guide_ticks", v.join(","));
+  },
+  get guideHidden(): boolean {
+    return storage.getBoolean("guide_hidden") ?? false;
+  },
+  set guideHidden(v: boolean) {
+    storage.set("guide_hidden", v);
+  },
+
   // What Beginora calls the user; one short line, used in greetings and the prompt.
   get userName(): string {
     return storage.getString("user_name") ?? "";
@@ -301,6 +315,21 @@ export const prefs = {
     storage.set("study_checklist", JSON.stringify(v.slice(0, 10)));
   },
   // Phone calendar Beginora writes classes and exams into; null = sync off.
+  // Motion and pond messages when a step is finished.
+  get celebrate(): boolean {
+    return storage.getBoolean("celebrate") ?? true;
+  },
+  set celebrate(v: boolean) {
+    storage.set("celebrate", v);
+  },
+  // Offer the 30-second rest after a focus session.
+  get offerRest(): boolean {
+    return storage.getBoolean("offer_rest") ?? true;
+  },
+  set offerRest(v: boolean) {
+    storage.set("offer_rest", v);
+  },
+
   get studyCalendarId(): string | null {
     return storage.getString("study_calendar_id") ?? null;
   },
@@ -327,3 +356,29 @@ export const prefs = {
     storage.set("study_imported_event_ids", JSON.stringify(v.slice(-500)));
   },
 };
+
+// Settings that travel in a backup. Ids of scheduled notifications, calendars
+// and links belong to one phone, so they are left out; keys and tokens live in
+// secure storage and are never exported.
+const BACKUP_STRINGS = ["language", "user_name", "appearance", "goals_text", "projects", "planning_guide", "study_review_mode", "study_checklist", "reminder_log", "online_mode", "online_base_url", "online_model", "guide_ticks"];
+const BACKUP_BOOLEANS = ["confirm_destructive_actions", "check_ins_enabled", "usage_signals_enabled", "quiet_enabled", "hide_reminder_text", "weekly_checkin", "mood_checkin", "study_calendar_alarms", "celebrate", "offer_rest", "guide_hidden"];
+const BACKUP_NUMBERS = ["quiet_start", "quiet_end", "weekly_checkin_hour", "weekly_checkin_weekday", "mood_checkin_hour", "mood_checkin_minute"];
+
+export function exportPrefs(): Record<string, string | boolean | number> {
+  const out: Record<string, string | boolean | number> = {};
+  const put = (k: string, v: string | boolean | number | undefined) => {
+    if (v !== undefined) out[k] = v;
+  };
+  for (const k of BACKUP_STRINGS) put(k, storage.getString(k));
+  for (const k of BACKUP_BOOLEANS) put(k, storage.getBoolean(k));
+  for (const k of BACKUP_NUMBERS) put(k, storage.getNumber(k));
+  return out;
+}
+
+export function importPrefs(from: unknown): void {
+  if (!from || typeof from !== "object") return;
+  const values = from as Record<string, unknown>;
+  for (const [keys, type] of [[BACKUP_STRINGS, "string"], [BACKUP_BOOLEANS, "boolean"], [BACKUP_NUMBERS, "number"]] as const) {
+    for (const k of keys) if (typeof values[k] === type) storage.set(k, values[k] as string | boolean | number);
+  }
+}

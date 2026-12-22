@@ -8,6 +8,7 @@ import { getCourseChunks, getDocuments, type StoredChunk } from "../storage/data
 import { generateQuiz, type QuizQuestion } from "./ai";
 import { citeLabel, searchCourse } from "./materials";
 import type { Cite, Course, Mark, PracticeItem, Quiz } from "./types";
+import { tx } from "../ui/tr";
 
 export const BATCH = 5;
 
@@ -59,12 +60,12 @@ export async function buildQuiz(course: Course, setup: QuizSetup, onProgress: (l
     let passages: { text: string; cite: Cite }[];
     if (setup.topics.length) {
       const topic = setup.topics[b % setup.topics.length];
-      passages = ((await searchCourse(course.id, topic, 4)) ?? []).map((h) => ({ text: h.text, cite: h.cite }));
+      passages = (await searchCourse(course.id, topic, 4)).map((h) => ({ text: h.text, cite: h.cite }));
     } else {
       passages = spread(pool, 4, b * 7).map((c) => ({ text: c.text, cite: cite(c) }));
     }
     if (!passages.length) {
-      if (b === 0) throw new Error("This course has no indexed files or notes yet. Add a file in Materials, or write a note, first.");
+      if (b === 0) throw new Error(tx("There is nothing to make questions from yet. Add a file or write a note first. If you just added a file, wait until it says Ready."));
       break;
     }
     let qs: QuizQuestion[];

@@ -5,13 +5,32 @@ Fill in one row per check on a real phone. "Fail" rows become fixes before the n
 **Phone:**
 **RAM:**
 **Android version:**
-**APK:** 0.2.20 (build 22)
+**APK:** 0.2.21 (build 23)
 
 **Models**
 - **Chat:**
 - **Embedding:**
 - **Vision:**
 - **Online AI:** on or off
+
+## Do these first (0.2.21)
+
+| Check | How | Expected | Result |
+|-------|-----|----------|--------|
+| Update keeps data | Install over 0.2.20 | Tasks, notes and courses still there | |
+| Microphone | Talk → tap the orb → allow → speak | Your words appear | |
+| Guide | Today → Finish setting up → allow the microphone → go back | That step is ticked | |
+| Upload | Course → Files → add a 50+ page PDF | Page count moves, then "Ready" | |
+| Upload survives | Close the app while it reads, reopen | It carries on | |
+| Topics | After "Ready" | Topics offered, one tap adds them | |
+| Cards | Flashcards → pick the file → Make cards | Cards appear one batch at a time | |
+| Quiz | Quizzes → New → pick the file | Questions from that file | |
+| Photo timetable | Import → Camera, airplane mode, no picture model | Classes found | |
+| Spoken journal | You → Journal → talk | Text and a face, both editable | |
+| Italian | Settings → language → restart | Screens in Italian, Italian speech understood | |
+| Rest game | Finish a focus → Rest | Ends after 30 seconds | |
+| Speed test | Settings → Advanced → Speed test | Picks a number, chat still works | |
+| Smoothness | Scroll Today, Plan, Study | No stutter | |
 
 ## Models (0.2.20 fixes)
 

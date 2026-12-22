@@ -6,9 +6,9 @@ import {
   Text,
   StyleSheet,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { VoiceButton } from "./VoiceButton";
-import { colors, radii, spacing } from "../lib/theme";
+import { tr } from "../lib/ui/tr";
+import { colors, radii, shadow, spacing, typography } from "../lib/theme";
 
 interface Props {
   onSend: (text: string) => void;
@@ -26,7 +26,9 @@ export interface ChatInputHandle {
 export const ChatInput = forwardRef<ChatInputHandle, Props>(
   function ChatInput({ onSend, onStop, isGenerating = false, disabled }, ref) {
     const [text, setText] = useState("");
-    const insets = useSafeAreaInsets();
+    // What was typed before speaking; speech is added after it.
+    const typed = useRef("");
+    const spoken = (t: string) => setText([typed.current, t].filter(Boolean).join(" ").slice(0, 1000));
     const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
     useImperativeHandle(ref, () => ({
@@ -44,21 +46,23 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(
     const canSend = text.trim().length > 0 && !disabled && !isGenerating;
 
     return (
-      <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <View style={styles.container}>
         <View style={styles.inputRow}>
           <VoiceButton
             disabled={disabled || isGenerating}
             // Words appear in the box while you speak, like a voice chat.
-            onPartial={setText}
+            onStart={() => { typed.current = text.trim(); }}
+            onPartial={spoken}
             onTranscript={(transcript) => {
-              setText(transcript);
+              spoken(transcript);
               requestAnimationFrame(() => inputRef.current?.focus());
             }}
           />
           <TextInput
             ref={inputRef}
             style={styles.input}
-            placeholder="What would you like to work on?"
+            placeholder={tr("Or type here", "Oppure scrivi qui")}
+            accessibilityLabel={tr("Message", "Messaggio")}
             placeholderTextColor={colors.textPlaceholder}
             value={text}
             onChangeText={setText}
@@ -73,7 +77,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(
               onPress={onStop}
               activeOpacity={0.7}
               accessibilityRole="button"
-              accessibilityLabel="Stop generating"
+              accessibilityLabel={tr("Stop", "Ferma")}
             >
               <View style={styles.stopSquare} />
             </TouchableOpacity>
@@ -84,7 +88,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(
               disabled={!canSend}
               activeOpacity={0.7}
               accessibilityRole="button"
-              accessibilityLabel="Send message"
+              accessibilityLabel={tr("Send message", "Invia messaggio")}
             >
               <Text style={[styles.sendText, !canSend && styles.sendTextDisabled]}>↑</Text>
             </TouchableOpacity>
@@ -96,40 +100,19 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(
 );
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
+  container: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   inputRow: {
     flexDirection: "row",
     alignItems: "flex-end",
-  },
-  input: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    borderRadius: radii.xl,
-    paddingHorizontal: 18,
-    paddingTop: 11,
-    paddingBottom: 11,
-    color: colors.textPrimary,
-    fontSize: 16,
-    maxHeight: 120,
+    padding: 4,
+    borderRadius: radii.xl + 2,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+    ...shadow.md,
   },
-  sendBtn: {
-    marginLeft: 10,
-    marginBottom: 2,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  input: { flex: 1, paddingHorizontal: 6, paddingVertical: 11, ...typography.body, color: colors.textPrimary, maxHeight: 120 },
+  sendBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
   sendBtnDisabled: {
     backgroundColor: colors.disabled,
   },

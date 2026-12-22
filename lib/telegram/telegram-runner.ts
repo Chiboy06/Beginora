@@ -41,9 +41,14 @@ export function isTelegramBotRunning(): boolean {
 // Shared Beginora bot: fetch what the user wrote, answer through the relay.
 async function runRelayLoop(isRunning: () => boolean): Promise<void> {
   let failures = 0;
+  let handled = 0;
   while (isRunning()) {
     try {
-      for (const text of await relayInbox()) {
+      for (const { id, text } of await relayInbox(handled)) {
+        if (id && id <= handled) continue;
+        // Marked first: a command must never run twice because its reply failed.
+        handled = Math.max(handled, id);
+        if (!text) continue;
         let reply: string;
         try {
           reply = await handleCommand(text, appCommands);

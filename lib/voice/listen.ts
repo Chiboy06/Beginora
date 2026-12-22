@@ -6,7 +6,9 @@
 import { Platform } from "react-native";
 import { ExpoSpeechRecognitionModule, type ExpoSpeechRecognitionOptions } from "expo-speech-recognition";
 import { startVoiceRecognition, type VoiceResult } from "../native/voice-input";
+import { prefs } from "../store/prefs";
 import { soundsUnfinished } from "./hands-free";
+import { tx } from "../ui/tr";
 
 // Longest silence before the recognizer decides you finished (Android hint).
 const END_SILENCE_MS = 1500;
@@ -20,6 +22,8 @@ export interface ListenHandlers {
   onPartial?: (text: string) => void;
   // Microphone level, roughly 0 (quiet) to 1 (loud), for the listening orb.
   onLevel?: (level: number) => void;
+  // Keep going through pauses until stopListening() or a long silence (journal).
+  long?: boolean;
 }
 
 function inAppAvailable(): boolean {
@@ -73,10 +77,10 @@ export async function listen(h: ListenHandlers = {}): Promise<VoiceResult> {
   if (!inAppAvailable()) return startVoiceRecognition();
 
   const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-  if (!permission.granted) return { status: "denied", error: "Microphone permission was not granted." };
+  if (!permission.granted) return { status: "denied", error: tx("Microphone permission was not granted.") };
 
   const base: ExpoSpeechRecognitionOptions = {
-    lang: Intl.DateTimeFormat().resolvedOptions().locale || "en-US",
+    lang: prefs.language === "it" ? "it-IT" : Intl.DateTimeFormat().resolvedOptions().locale || "en-US",
     interimResults: true,
     continuous: false,
     addsPunctuation: true,
@@ -97,27 +101,28 @@ export async function listen(h: ListenHandlers = {}): Promise<VoiceResult> {
   listening = true;
   let heard = "";
   try {
-    for (let pass = 0; pass <= MAX_CONTINUATIONS && listening; pass += 1) {
+    for (let pass = 0; (h.long || pass <= MAX_CONTINUATIONS) && listening; pass += 1) {
       let r = await onePass({ ...base, requiresOnDeviceRecognition: onDevice }, heard, h);
       // No offline language pack for this language: use the phone's normal recognizer.
       if (onDevice && (r.error === "language-not-supported" || r.error === "service-not-allowed")) {
         onDevice = false;
         r = await onePass({ ...base, requiresOnDeviceRecognition: false }, heard, h);
       }
+      const before = heard;
       heard = [heard, r.text].filter(Boolean).join(" ").trim();
       if (r.error && r.error !== "no-speech" && r.error !== "speech-timeout") {
         if (r.error === "aborted") return heard ? { status: "success", text: heard } : { status: "cancelled" };
-        if (r.error === "not-allowed") return { status: "denied", error: "Microphone permission was not granted." };
+        if (r.error === "not-allowed") return { status: "denied", error: tx("Microphone permission was not granted.") };
         if (!heard) return { status: "failed", error: r.error === "network" ? "Speech needs the internet on this phone, or an offline language pack." : "I couldn't hear that." };
         break;
       }
       // Trailing off ("and...", "by 6..."): keep listening and add to it.
-      if (!heard || !soundsUnfinished(heard)) break;
+      if (h.long ? heard === before : !heard || !soundsUnfinished(heard)) break;
     }
   } finally {
     listening = false;
   }
-  return heard ? { status: "success", text: heard.slice(0, 2000) } : { status: "cancelled" };
+  return heard ? { status: "success", text: heard.slice(0, h.long ? 4000 : 2000) } : { status: "cancelled" };
 }
 
 // Stop listening now (tap to cancel, or leaving the screen).

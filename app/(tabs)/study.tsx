@@ -1,265 +1,157 @@
-// Study: the day's blocks or the week grid, coloured by course; the weakest
-// course with its reasons; what is due for review; and the way to everything
-// else in Study mode.
+// Study: what is next, one two-minute thing to do for it, what needs another
+// try, and the courses. Everything else is one tap further down.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useCallback, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Card, Chip, SectionTitle, WeekStrip, kit } from "../../components/Kit";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button, Card, Hero, Press, Row, SectionTitle, TopBar, kit } from "../../components/Kit";
 import { GlassScreen } from "../../components/GlassSurface";
-import { getCourses, getErrors, getEvents, getPractice } from "../../lib/study/db";
-import { addDaysKey, expand, minutesOf, toDateKey, nowMs } from "../../lib/study/recurrence";
-import { accuracyOf, rankWeakness, type Weakness } from "../../lib/study/score";
+import { getCards, getCourses, getDayAssignments, getDayTypes, getErrors, getEvents, getPractice } from "../../lib/study/db";
+import { listDocuments } from "../../lib/documents/document-manager";
+import { expand, nowMs, toDateKey } from "../../lib/study/recurrence";
+import { accuracyOf, rankWeakness } from "../../lib/study/score";
 import { refreshStudyAlerts } from "../../lib/study/alerts";
-import { phoneEvents, type PhoneEvent } from "../../lib/study/calendar-sync";
-import { startOfWeek } from "../../lib/planner/schedule";
-import { CATEGORY_LABELS, type Block, type Course, type StudyEvent } from "../../lib/study/types";
-import { colors, radii, spacing, typography } from "../../lib/theme";
+import type { Course } from "../../lib/study/types";
+import { locale, tr } from "../../lib/ui/tr";
+import { colors, spacing } from "../../lib/theme";
 import { useTabBarSpace } from "../../lib/ui/tab-bar";
 
-const HOUR_PX = 44;
-const FIRST_HOUR = 7;
-const LAST_HOUR = 23;
+interface Home {
+  courses: Course[];
+  files: Map<string, { ready: number; busy: number }>;
+  next: { title: string; start: string } | null;
+  // The course worth two minutes now, why, and its cards that are due.
+  focus: { course: Course; why: string; due: number } | null;
+  errors: number;
+  dayType: string | null;
+}
 
-const ACTIONS: { label: string; icon: React.ComponentProps<typeof Ionicons>["name"]; href: string }[] = [
-  { label: "Courses", icon: "school-outline", href: "/study/courses" },
-  { label: "Add timetable", icon: "add-circle-outline", href: "/study/import" },
-  { label: "Exam plan", icon: "calendar-outline", href: "/study/plan" },
-  { label: "Day types", icon: "layers-outline", href: "/study/day-types" },
-  { label: "Error log", icon: "alert-circle-outline", href: "/study/review" },
-  { label: "Weekly review", icon: "stats-chart-outline", href: "/study/review?weekly=1" },
-  { label: "Study settings", icon: "options-outline", href: "/study/settings" },
-];
+async function loadHome(): Promise<Home> {
+  const now = nowMs();
+  const today = toDateKey(new Date());
+  const [courses, events, errors, practice, cards, docs, types, assigned] = await Promise.all([
+    getCourses(), getEvents(), getErrors({ open: true }), getPractice(), getCards(), listDocuments(), getDayTypes(), getDayAssignments(),
+  ]);
+  const block = expand(events, today, today).filter((b) => b.endMs > now)[0];
+  const event = block && events.find((e) => e.id === block.eventId);
+  const ranked = rankWeakness(
+    courses.map((c) => ({
+      id: c.id,
+      label: c.code,
+      confidence: c.confidence,
+      accuracies: practice.filter((p) => p.courseId === c.id).map(accuracyOf).filter((a): a is number => a !== null),
+      openErrors: errors.filter((e) => e.courseId === c.id).length,
+      examAt: c.examAt,
+    })),
+    now,
+  );
+  const dueIn = (id: string) => cards.filter((c) => c.courseId === id && c.dueAt <= now).length;
+  // Cards that are due come first, then the course that needs it most.
+  const pick = ranked.find((r) => dueIn(r.id) > 0) ?? ranked[0];
+  const course = courses.find((c) => c.id === pick?.id) ?? null;
+  const files = new Map<string, { ready: number; busy: number }>();
+  for (const d of docs) {
+    if (!d.courseId) continue;
+    const f = files.get(d.courseId) ?? { ready: 0, busy: 0 };
+    if ((d.state ?? "ready") === "ready") f.ready += 1;
+    else if (d.state !== "failed") f.busy += 1;
+    files.set(d.courseId, f);
+  }
+  const typeId = assigned[today] ?? assigned[`w${new Date().getDay()}`];
+  return {
+    courses,
+    files,
+    next: block && event ? { title: event.title, start: block.start } : null,
+    focus: course && pick ? { course, why: pick.reasons.join(", "), due: dueIn(course.id) } : null,
+    errors: errors.filter((e) => e.dueAt <= now).length,
+    dayType: types.find((t) => t.id === typeId)?.name ?? null,
+  };
+}
 
 export default function StudyScreen() {
   const router = useRouter();
-  const bottom = useTabBarSpace();
-  const [mode, setMode] = useState<"day" | "week">("day");
-  const [day, setDay] = useState(new Date());
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [events, setEvents] = useState<StudyEvent[]>([]);
-  const [weak, setWeak] = useState<Weakness[]>([]);
-  const [due, setDue] = useState(0);
+  const insets = useSafeAreaInsets();
+  const barSpace = useTabBarSpace();
+  const [home, setHome] = useState<Home | null>(null);
+  useFocusEffect(useCallback(() => {
+    loadHome().then(setHome).catch(() => {});
+    // Tops up the next 14 days of alerts.
+    void refreshStudyAlerts().catch(() => {});
+  }, []));
 
-  const load = useCallback(() => {
-    void (async () => {
-      const [cs, evs, errs, practice] = await Promise.all([getCourses(), getEvents(), getErrors({ open: true }), getPractice()]);
-      setCourses(cs);
-      setEvents(evs);
-      const now = nowMs();
-      setDue(errs.filter((e) => e.dueAt <= now).length);
-      setWeak(
-        rankWeakness(
-          cs.map((c) => ({
-            id: c.id,
-            label: c.code,
-            confidence: c.confidence,
-            accuracies: practice.filter((p) => p.courseId === c.id).map(accuracyOf).filter((a): a is number => a !== null),
-            openErrors: errs.filter((e) => e.courseId === c.id).length,
-            examAt: c.examAt,
-          })),
-          now,
-        ),
-      );
-      // Tops up the next 14 days of alerts.
-      void refreshStudyAlerts().catch(() => {});
-    })().catch(() => {});
-  }, []);
-  useFocusEffect(load);
-
-  const byCourse = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
-  const byEvent = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
-  const weekStart = toDateKey(startOfWeek(day));
-  const dayKey = toDateKey(day);
-  const blocks = useMemo(
-    () => (mode === "day" ? expand(events, dayKey, dayKey) : expand(events, weekStart, addDaysKey(weekStart, 6))),
-    [events, mode, dayKey, weekStart],
-  );
-  // Phone and Google calendar events, shown grey as busy time. Only read if
-  // calendar access was already given (no prompt from here).
-  const [busy, setBusy] = useState<PhoneEvent[]>([]);
-  useEffect(() => {
-    if (mode !== "week") return;
-    let live = true;
-    void phoneEvents(new Date(`${weekStart}T00:00:00`), new Date(`${addDaysKey(weekStart, 6)}T23:59:59`))
-      .then((e) => live && setBusy(e.filter((x) => !x.allDay)))
-      .catch(() => {});
-    return () => void (live = false);
-  }, [mode, weekStart]);
-  const weekMarks = useMemo(() => new Set(expand(events, weekStart, addDaysKey(weekStart, 6)).map((b) => b.date)), [events, weekStart]);
-  const colourOf = (b: Block) => byCourse.get(byEvent.get(b.eventId)?.courseId ?? "")?.colour ?? colors.accent;
-  const open = (b: Block) => router.push(`/study/event?id=${b.eventId}&date=${b.date}`);
-  const weakest = weak[0] && weak[0].score > 0 ? weak[0] : null;
+  const focus = home?.focus;
+  // A different topic each day, so the same one is not always first.
+  const topic = focus?.course.topics.length ? focus.course.topics[new Date().getDate() % focus.course.topics.length] : focus?.course.code;
+  const fileLine = (c: Course) => {
+    const f = home?.files.get(c.id);
+    return [
+      f?.busy ? tr(`reading ${f.busy} ${f.busy === 1 ? "file" : "files"}`, `lettura di ${f.busy} file`) : "",
+      f?.ready ? tr(`${f.ready} ${f.ready === 1 ? "file" : "files"} ready`, `${f.ready} file ${f.ready === 1 ? "pronto" : "pronti"}`) : "",
+      c.examAt ? tr("exam ", "esame ") + new Date(c.examAt).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : "",
+    ].filter(Boolean).join(", ") || c.title || tr("Add a file to begin", "Aggiungi un file per iniziare");
+  };
 
   return (
     <GlassScreen>
-      <ScrollView contentContainerStyle={[kit.screenPad, { paddingBottom: bottom + spacing.lg, gap: spacing.sm }]}>
-        <View style={styles.toggle}>
-          <Chip label="Day" selected={mode === "day"} onPress={() => setMode("day")} />
-          <Chip label="Week" selected={mode === "week"} onPress={() => setMode("week")} />
-          <View style={{ flex: 1 }} />
-          <TouchableOpacity onPress={() => router.push(`/study/event?date=${dayKey}`)} accessibilityRole="button" accessibilityLabel="Add a block" style={styles.add}>
-            <Ionicons name="add" size={26} color={colors.onAccent} />
-          </TouchableOpacity>
-        </View>
-        <WeekStrip selected={day} onSelect={setDay} marks={(d) => weekMarks.has(toDateKey(d))} />
+      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.md, paddingTop: insets.top + spacing.md, paddingBottom: barSpace + spacing.xxl }]}>
+        <TopBar title={tr("Study", "Studio")} right={<Button label={home?.dayType ?? tr("Day types", "Tipi di giornata")} kind="quiet" onPress={() => router.push("/study/day-types")} />} />
+        <Text style={kit.h1} accessibilityRole="header">
+          {!home ? " " : home.next ? tr(`${home.next.title} at ${home.next.start}`, `${home.next.title} alle ${home.next.start}`) : home.courses.length ? tr("No more classes today", "Niente più lezioni oggi") : tr("Set up your first course", "Crea il primo corso")}
+        </Text>
 
-        {courses.length === 0 && (
-          <Card style={{ gap: spacing.sm }}>
-            <Text style={styles.title}>Set up your semester</Text>
-            <Text style={kit.muted}>Add your courses and timetable. You can say it, type it, or import a PDF or a photo.</Text>
-            <View style={kit.chips}>
-              <Chip label="Add courses" onPress={() => router.push("/study/courses")} />
-              <Chip label="Add timetable" onPress={() => router.push("/study/import")} />
-            </View>
-          </Card>
+        {home && !home.courses.length && (
+          <Hero>
+            <Text style={kit.heroTitle}>{tr("Add a course, then a PDF. You get topics, cards and quizzes from it.", "Aggiungi un corso, poi un PDF. Ne ricavi argomenti, schede e quiz.")}</Text>
+            <Button label={tr("Add a course", "Aggiungi un corso")} kind="sun" onPress={() => router.push("/study/courses")} />
+          </Hero>
+        )}
+        {focus && (
+          <Hero>
+            <Text style={kit.heroEyebrow}>{focus.course.code}{focus.why ? ` · ${focus.why}` : ""}</Text>
+            <Text style={kit.heroTitle}>
+              {focus.due > 0
+                ? tr(`${focus.due} ${focus.due === 1 ? "card is" : "cards are"} ready to review`, `${focus.due} ${focus.due === 1 ? "scheda pronta" : "schede pronte"} da ripassare`)
+                : tr(`Two minutes on ${topic}`, `Due minuti su ${topic}`)}
+            </Text>
+            <Button label={tr("Start", "Inizia")} kind="sun" onPress={() => router.push({ pathname: "/study/cards", params: { courseId: focus.course.id } })} />
+          </Hero>
         )}
 
-        {mode === "day" ? (
-          <>
-            {blocks.length === 0 && courses.length > 0 && <Text style={kit.muted}>Nothing on this day. Tap + to add a block.</Text>}
-            {blocks.map((b) => {
-              const e = byEvent.get(b.eventId)!;
-              const c = byCourse.get(e.courseId ?? "");
-              return (
-                <TouchableOpacity key={`${b.eventId}${b.startMs}`} onPress={() => open(b)} style={[styles.block, { borderLeftColor: colourOf(b) }]} accessibilityRole="button" accessibilityLabel={`${e.title}, ${b.start} to ${b.end}`}>
-                  <Text style={styles.time}>{b.start}{"\n"}{b.end}</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.title}>{e.title}</Text>
-                    <Text style={kit.muted}>{[c?.code && !e.title.includes(c.code) ? c.code : "", CATEGORY_LABELS[e.category], e.location].filter(Boolean).join(" · ")}</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                </TouchableOpacity>
-              );
-            })}
-          </>
-        ) : (
-          <WeekGrid weekStart={weekStart} busy={busy} blocks={blocks} colourOf={colourOf} titleOf={(b) => byEvent.get(b.eventId)?.title ?? ""} onOpen={open} />
-        )}
-
-        {weakest && (
-          <Card style={{ gap: 4 }}>
-            <Text style={kit.fieldLabel}>Weakest course right now</Text>
-            <Text style={styles.title}>{byCourse.get(weakest.id)?.code} · {byCourse.get(weakest.id)?.title}</Text>
-            <Text style={kit.muted}>{weakest.reasons.join(", ")}.</Text>
-            <TouchableOpacity onPress={() => router.push(`/study/course?id=${weakest.id}`)} accessibilityRole="button" style={styles.linkRow}>
-              <Text style={kit.link}>Open course</Text>
-            </TouchableOpacity>
-          </Card>
-        )}
-        {due > 0 && (
-          <TouchableOpacity onPress={() => router.push("/study/review")} accessibilityRole="button">
-            <Card style={styles.dueCard}>
-              <Ionicons name="refresh-circle" size={28} color={colors.accent} />
-              <Text style={[styles.title, { flex: 1 }]}>{due} error{due === 1 ? "" : "s"} due for review</Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-            </Card>
-          </TouchableOpacity>
-        )}
-
-        <SectionTitle>Study</SectionTitle>
-        <View style={styles.grid}>
-          {ACTIONS.map((a) => (
-            <TouchableOpacity key={a.href} onPress={() => router.push(a.href as never)} style={styles.tile} accessibilityRole="button" accessibilityLabel={a.label}>
-              <Ionicons name={a.icon} size={24} color={colors.accent} />
-              <Text style={styles.tileText}>{a.label}</Text>
-            </TouchableOpacity>
+        <View style={styles.tiles}>
+          {[
+            { icon: "refresh-circle-outline" as const, title: home?.errors ? tr(`${home.errors} to retry`, `${home.errors} da riprovare`) : tr("Mistakes", "Errori"), href: "/study/review" as const },
+            { icon: "calendar-outline" as const, title: tr("Timetable", "Orario"), href: "/study/timetable" as const },
+          ].map((t) => (
+            <Press key={t.href} onPress={() => router.push(t.href)} accessibilityLabel={t.title} style={styles.tile}>
+              <Card style={styles.tileCard}>
+                <Ionicons name={t.icon} size={26} color={colors.accent} />
+                <Text style={kit.rowTitle}>{t.title}</Text>
+              </Card>
+            </Press>
           ))}
         </View>
-        {courses.length > 0 && (
+
+        {!!home?.courses.length && (
           <>
-            <SectionTitle>Courses</SectionTitle>
-            {courses.map((c) => (
-              <TouchableOpacity key={c.id} onPress={() => router.push(`/study/course?id=${c.id}`)} style={[styles.block, { borderLeftColor: c.colour }]} accessibilityRole="button">
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.title}>{c.code}</Text>
-                  <Text style={kit.muted} numberOfLines={1}>{c.title || "No title yet"}{c.examAt ? ` · exam ${new Date(c.examAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : ""}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-              </TouchableOpacity>
+            <SectionTitle action={{ label: tr("Manage", "Gestisci"), onPress: () => router.push("/study/courses") }}>{tr("Courses", "Corsi")}</SectionTitle>
+            {home.courses.map((c) => (
+              <Row key={c.id} left={<View style={[styles.mark, { backgroundColor: c.colour }]} />} title={c.code} sub={fileLine(c)} onPress={() => router.push(`/study/course?id=${c.id}`)} />
             ))}
           </>
         )}
+        <SectionTitle>{tr("Plan ahead", "Guarda avanti")}</SectionTitle>
+        <Row icon="flag-outline" title={tr("Exam plan", "Piano esami")} onPress={() => router.push("/study/plan")} />
+        <Row icon="stats-chart-outline" title={tr("Weekly review", "Riepilogo settimanale")} onPress={() => router.push("/study/review?weekly=1")} />
       </ScrollView>
     </GlassScreen>
   );
 }
 
-function WeekGrid({ weekStart, busy, blocks, colourOf, titleOf, onOpen }: { weekStart: string; busy: PhoneEvent[]; blocks: Block[]; colourOf: (b: Block) => string; titleOf: (b: Block) => string; onOpen: (b: Block) => void }) {
-  const days = Array.from({ length: 7 }, (_, i) => addDaysKey(weekStart, i));
-  const today = toDateKey(new Date());
-  return (
-    <Card style={{ padding: spacing.sm }}>
-      <View style={{ flexDirection: "row" }}>
-        <View style={{ width: 30 }} />
-        {days.map((d) => (
-          <Text key={d} style={[styles.gridHead, d === today && { color: colors.accent }]}>
-            {new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "narrow" })}
-            {"\n"}
-            {Number(d.slice(8))}
-          </Text>
-        ))}
-      </View>
-      <View style={{ flexDirection: "row", height: (LAST_HOUR - FIRST_HOUR) * HOUR_PX }}>
-        <View style={{ width: 30 }}>
-          {Array.from({ length: LAST_HOUR - FIRST_HOUR }, (_, i) => (
-            <Text key={i} style={[styles.hour, { top: i * HOUR_PX }]}>{FIRST_HOUR + i}</Text>
-          ))}
-        </View>
-        {days.map((d) => (
-          <View key={d} style={styles.gridCol}>
-            {busy
-              .filter((e) => toDateKey(new Date(e.startMs)) === d)
-              .map((e) => {
-                const s = new Date(e.startMs);
-                const top = Math.max(0, (s.getHours() + s.getMinutes() / 60 - FIRST_HOUR) * HOUR_PX);
-                const len = Math.max(12, ((e.endMs - e.startMs) / 3_600_000) * HOUR_PX - 2);
-                return (
-                  <View key={e.id} style={[styles.gridBlock, styles.busyBlock, { top, height: Math.min(len, Math.max(0, (LAST_HOUR - FIRST_HOUR) * HOUR_PX - top)) }]} accessible accessibilityLabel={`Busy in your calendar: ${e.title}`}>
-                    <Text style={[styles.gridText, { color: colors.textSecondary }]} numberOfLines={2}>{e.title}</Text>
-                  </View>
-                );
-              })}
-            {blocks
-              .filter((b) => b.date === d)
-              .map((b) => {
-                const top = Math.max(0, (minutesOf(b.start) / 60 - FIRST_HOUR) * HOUR_PX);
-                const len = Math.max(18, ((b.endMs - b.startMs) / 3_600_000) * HOUR_PX - 2);
-                return (
-                  <TouchableOpacity
-                    key={`${b.eventId}${b.startMs}`}
-                    onPress={() => onOpen(b)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${titleOf(b)}, ${b.start} to ${b.end}`}
-                    style={[styles.gridBlock, { top, height: Math.min(len, (LAST_HOUR - FIRST_HOUR) * HOUR_PX - top), backgroundColor: colourOf(b) }]}
-                  >
-                    <Text style={styles.gridText} numberOfLines={3}>{titleOf(b)}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-          </View>
-        ))}
-      </View>
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
-  toggle: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  add: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
-  block: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.md, minHeight: 56, borderLeftWidth: 5 },
-  time: { ...typography.footnote, color: colors.textSecondary, width: 44, fontVariant: ["tabular-nums"] },
-  title: { ...typography.headline, color: colors.textPrimary },
-  linkRow: { minHeight: 44, justifyContent: "center" },
-  dueCard: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  tile: { width: "31%", flexGrow: 1, minHeight: 80, backgroundColor: colors.surface, borderRadius: radii.lg, alignItems: "center", justifyContent: "center", gap: 6, padding: spacing.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderLight },
-  tileText: { ...typography.footnote, color: colors.textPrimary, fontWeight: "600", textAlign: "center" },
-  gridHead: { flex: 1, textAlign: "center", ...typography.caption, color: colors.textMuted, fontWeight: "600", marginBottom: 4 },
-  hour: { position: "absolute", ...typography.caption, color: colors.textMuted },
-  gridCol: { flex: 1, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: colors.borderLight },
-  gridBlock: { position: "absolute", left: 1, right: 1, borderRadius: 4, padding: 2, overflow: "hidden" },
-  busyBlock: { backgroundColor: colors.borderLight, opacity: 0.8 },
-  gridText: { fontSize: 9, lineHeight: 11, color: "#FFFFFF", fontWeight: "600" },
+  tiles: { flexDirection: "row", gap: spacing.md },
+  tile: { flex: 1 },
+  tileCard: { minHeight: 96, gap: spacing.sm, justifyContent: "center" },
+  mark: { width: 8, height: 40, borderRadius: 4 },
 });

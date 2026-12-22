@@ -7,7 +7,7 @@
 import { embed, embedModelName, embedPrefixes, minScoreFor, EmbeddingModelMissingError } from "../llm/embed-engine";
 import { getAllChunks, getDocuments, type StoredChunk } from "../storage/database";
 import type { ToolCallResult, Language } from "./types";
-import { topKByCosine } from "../documents/similarity";
+import { topKByCosine, topKByWords, type RankedChunk } from "../documents/similarity";
 
 const TOP_K = 5;
 
@@ -16,6 +16,22 @@ const TOP_K = 5;
 // recorded model) are kept only when their length matches the query vector.
 export function usableChunks(chunks: StoredChunk[], model: string, dims: number): StoredChunk[] {
   return chunks.filter((c) => (c.embedModel ? c.embedModel === model : c.embedding.length === dims));
+}
+
+// Null when no search model is installed or none of the text was indexed by it;
+// the caller then searches by words.
+async function searchByMeaning(query: string, chunks: StoredChunk[]): Promise<RankedChunk[] | null> {
+  try {
+    const model = await embedModelName();
+    const [queryVec] = await embed([embedPrefixes(model).query + query]);
+    const usable = usableChunks(chunks, model, queryVec.length);
+    if (!usable.length) return null;
+    const top = topKByCosine(queryVec, usable, TOP_K);
+    return top.length && top[0].score >= minScoreFor(model) ? top : [];
+  } catch (err) {
+    if (!(err instanceof EmbeddingModelMissingError)) console.warn("Search by meaning failed, using words:", err);
+    return null;
+  }
 }
 
 export async function queryDocuments(
@@ -46,49 +62,12 @@ export async function queryDocuments(
     };
   }
 
-  let queryVec: Float32Array;
-  let model: string;
-  try {
-    model = await embedModelName();
-    const [vec] = await embed([embedPrefixes(model).query + query]);
-    queryVec = vec;
-  } catch (err) {
-    if (err instanceof EmbeddingModelMissingError) {
-      return {
-        success: false,
-        message:
-          lang === "it"
-            ? "Nessun modello di embedding installato. Aggiungine uno (es. Nomic Embed) dal gestore modelli per cercare nei documenti."
-            : "No embedding model is installed. Add one (e.g. Nomic Embed) from the model manager to search documents.",
-        error: "embedding model missing",
-      };
-    }
-    return {
-      success: false,
-      message:
-        lang === "it"
-          ? "Errore durante la ricerca nei documenti."
-          : "Failed to search your documents.",
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
+  const top = (await searchByMeaning(query, chunks)) ?? topKByWords(query, chunks, TOP_K);
 
-  const usable = usableChunks(chunks, model, queryVec.length);
-  if (usable.length === 0) {
-    return {
-      success: false,
-      message:
-        lang === "it"
-          ? "I tuoi documenti sono stati indicizzati con un altro modello. Aprili e tocca Reindicizza."
-          : "Your documents were indexed with a different search model. Open Documents and tap Re-index.",
-    };
-  }
-  const top = topKByCosine(queryVec, usable, TOP_K);
-
-  // Relevance floor: if even the best match is weak, don't feed unrelated
-  // passages to the model (which is told to answer "using ONLY this data" and
-  // would otherwise confabulate) — say we found nothing instead.
-  if (top.length === 0 || top[0].score < minScoreFor(model)) {
+  // Relevance floor: if nothing matches well, don't feed unrelated passages to
+  // the model (which is told to answer "using ONLY this data" and would
+  // otherwise confabulate) — say we found nothing instead.
+  if (top.length === 0) {
     return {
       success: false,
       message:

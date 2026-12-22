@@ -1,12 +1,21 @@
+// Focus: one step, one ring, one button. The clock keeps time while the phone
+// is locked; stopping early costs nothing.
+
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { Button, Chip, StepTimer, kit } from "../../components/Kit";
+import { Alert, ScrollView, StyleSheet, Text, TextInput, Vibration, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { v4 as uuid } from "uuid";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button, Card, Chip, StepTimer, TopBar, kit } from "../../components/Kit";
+import { FocusRing } from "../../components/Water";
+import { GlassScreen } from "../../components/GlassSurface";
 import { useTaskStore } from "../../lib/store/task-store";
+import { prefs } from "../../lib/store/prefs";
+import { logFinished } from "../../lib/storage/database";
 import { FOCUS_DURATION_SECONDS, formatFocusTime, getRemainingSeconds } from "../../lib/ai/focus-timer";
 import { detectFocusSignal, type FocusSignal } from "../../lib/focus/detection-engine";
-import { GlassScreen, GlassSurface } from "../../components/GlassSurface";
-import { colors, radii, spacing, typography } from "../../lib/theme";
+import { tr } from "../../lib/ui/tr";
+import { colors, fonts, spacing } from "../../lib/theme";
 
 const LENGTHS = [5, 10, 15, 25];
 
@@ -16,18 +25,23 @@ function FreeFocus({ initialMinutes }: { initialMinutes: number }) {
   const [what, setWhat] = useState("");
   const [ended, setEnded] = useState(false);
   const router = useRouter();
-  const onFinish = useCallback(() => setEnded(true), []);
+  const insets = useSafeAreaInsets();
+  const onFinish = useCallback(() => {
+    setEnded(true);
+    void logFinished({ id: uuid(), kind: "focus", title: tr("Focus time", "Tempo di concentrazione"), at: Date.now() }).catch(() => {});
+  }, []);
   return (
     <GlassScreen>
-      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.lg }]} keyboardShouldPersistTaps="handled">
-        <Text style={kit.h1} accessibilityRole="header">What would you like to work on?</Text>
+      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.lg, paddingTop: insets.top + spacing.md }]} keyboardShouldPersistTaps="handled">
+        <TopBar title={tr("Focus", "Concentrazione")} onBack={() => router.back()} />
+        <Text style={kit.h1} accessibilityRole="header">{tr("What would you like to work on?", "Su cosa vuoi lavorare?")}</Text>
         <TextInput
           value={what}
           onChangeText={setWhat}
-          placeholder="e.g. Read the first page"
+          placeholder={tr("e.g. Read the first page", "es. Leggere la prima pagina")}
           placeholderTextColor={colors.textPlaceholder}
           style={kit.input}
-          accessibilityLabel="What you will work on"
+          accessibilityLabel={tr("What you will work on", "Su cosa lavorerai")}
         />
         <View style={kit.chips}>
           {LENGTHS.map((m) => <Chip key={m} label={`${m} min`} selected={minutes === m} onPress={() => { setMinutes(m); setEnded(false); }} />)}
@@ -35,9 +49,9 @@ function FreeFocus({ initialMinutes }: { initialMinutes: number }) {
         <StepTimer minutes={minutes} onFinish={onFinish} />
         {ended && (
           <View style={{ gap: spacing.sm }}>
-            <Text style={kit.body}>Your {minutes} minutes are up. Take a break, keep going, or stop here.</Text>
-            <Button label="Take a 5 minute break" kind="secondary" onPress={() => { setMinutes(5); setEnded(false); }} />
-            <Button label="Finish for now" kind="quiet" onPress={() => router.back()} />
+            <Text style={kit.body}>{tr(`Your ${minutes} minutes are up. Rest, keep going, or stop here.`, `I tuoi ${minutes} minuti sono finiti. Riposa, continua o fermati.`)}</Text>
+            <Button label={tr("Rest for 30 seconds", "Pausa di 30 secondi")} kind="secondary" onPress={() => router.push("/rest")} />
+            <Button label={tr("Finish for now", "Finisci per ora")} kind="quiet" onPress={() => router.back()} />
           </View>
         )}
       </ScrollView>
@@ -54,8 +68,8 @@ export default function FocusScreen() {
 
 function TaskFocus({ id, lengthSeconds }: { id: string; lengthSeconds: number }) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const task = useTaskStore((s) => s.tasks.find((item) => item.id === id));
-  const setStatus = useTaskStore((s) => s.setStatus);
   const setStatusWithOutcome = useTaskStore((s) => s.setStatusWithOutcome);
 
   const [remaining, setRemaining] = useState(lengthSeconds);
@@ -95,30 +109,36 @@ function TaskFocus({ id, lengthSeconds }: { id: string; lengthSeconds: number })
       setRemaining(next);
       if (next === 0) {
         setRunning(false);
+        Vibration.vibrate(250);
         runDetection(extensionCountRef.current);
       }
     }, 250);
     return () => clearInterval(interval);
   }, [running, runDetection, lengthSeconds]);
 
-  const finishSession = async () => {
+  const [busy, setBusy] = useState(false);
+
+  // Done: this step is finished, whatever the clock says.
+  const finish = async () => {
+    if (busy) return;
+    setBusy(true);
     try {
-      if (task) await setStatus(task.id, "active");
-      router.replace(`/task/${id}`);
+      const last = await useTaskStore.getState().finishStep(id);
+      if (prefs.celebrate) router.replace({ pathname: "/task/done", params: { id, last: last ? "1" : "0" } });
+      else router.dismissTo("/");
     } catch {
-      router.back();
+      Alert.alert(tr("That didn't save", "Non salvato"), tr("Please try again in a moment.", "Riprova tra un momento."));
+      setBusy(false);
     }
   };
 
   const stopForNow = async () => {
     try {
-      if (task) {
-        await setStatusWithOutcome(task.id, "pending", "stopped");
-      }
-      router.replace(`/task/${id}`);
+      if (task) await setStatusWithOutcome(task.id, "pending", "stopped");
     } catch {
-      router.back();
+      // Stopping must always work; the task is unchanged.
     }
+    router.back();
   };
 
   const toggleTimer = () => {
@@ -144,96 +164,53 @@ function TaskFocus({ id, lengthSeconds }: { id: string; lengthSeconds: number })
 
   if (!task) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.body}>This task isn’t available.</Text>
-        <TouchableOpacity onPress={() => router.back()} accessibilityRole="button">
-          <Text style={styles.link}>Go back</Text>
-        </TouchableOpacity>
-      </View>
+      <GlassScreen>
+        <View style={styles.center}>
+          <Text style={kit.body}>{tr("This task isn't available.", "Questa attività non è disponibile.")}</Text>
+          <Button label={tr("Go back", "Indietro")} kind="quiet" onPress={() => router.back()} />
+        </View>
+      </GlassScreen>
     );
   }
 
   return (
     <GlassScreen>
-      <View style={styles.container}>
-        <Text style={styles.eyebrow}>A small focus session</Text>
-        <Text style={styles.taskTitle} numberOfLines={2}>{task.title}</Text>
-
-        <GlassSurface style={styles.stepCard}>
-          <Text style={styles.stepLabel}>START HERE</Text>
-          <Text style={styles.stepText}>{task.firstAction ?? "Begin with one small action."}</Text>
-        </GlassSurface>
-
-        <Text style={styles.timer} accessibilityLabel={`${displayTime} remaining`}>
-          {displayTime}
-        </Text>
-
-        <Text style={styles.body}>
-          {remaining === 0
-            ? `${lengthSeconds / 60} minutes are up. Take a break, keep going, or stop here.`
-            : "You only need to begin. There's no penalty for stopping early."}
-        </Text>
-
-        {showNudge && (
-          <GlassSurface style={styles.nudgeCard}>
-            <Text style={styles.nudgeMessage}>{signal.message}</Text>
-            <Text style={styles.nudgeSuggestion}>{signal.suggestion}</Text>
-            <TouchableOpacity
-              onPress={() => setSignalDismissed(true)}
-              accessibilityRole="button"
-              style={styles.nudgeDismiss}
-            >
-              <Text style={styles.nudgeDismissText}>Got it</Text>
-            </TouchableOpacity>
-          </GlassSurface>
-        )}
-
-        <View style={styles.controls}>
-          <TouchableOpacity style={styles.primaryButton} onPress={toggleTimer} accessibilityRole="button">
-            <Text style={styles.primaryText}>
-              {remaining === 0 ? `Another ${lengthSeconds / 60} minutes` : running ? "Pause" : "Resume"}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.secondaryButton} onPress={finishSession} accessibilityRole="button">
-            <Text style={styles.secondaryText}>Finish session</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.stopButton} onPress={stopForNow} accessibilityRole="button">
-            <Text style={styles.stopText}>{remaining === 0 ? "Take a break" : "Stop for now"}</Text>
-          </TouchableOpacity>
+      <ScrollView contentContainerStyle={[styles.body, { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + spacing.lg }]}>
+        <TopBar title={task.title} onBack={() => void stopForNow()} />
+        <View style={styles.middle}>
+          <FocusRing part={1 - remaining / lengthSeconds} running={running}>
+            <Text style={styles.timer} accessibilityLabel={tr(`${displayTime} remaining`, `${displayTime} rimasti`)}>{displayTime}</Text>
+          </FocusRing>
+          <Text style={[kit.h1, styles.text]} accessibilityRole="header">{task.firstAction ?? tr("Begin with one small action.", "Comincia con una piccola azione.")}</Text>
+          <Text style={[kit.body, styles.text]}>
+            {remaining === 0
+              ? tr("Time is up. Go on, finish, or stop here. All three are fine.", "Tempo scaduto. Continua, finisci o fermati. Vanno bene tutte e tre.")
+              : tr("That is all you are doing right now.", "È tutto quello che devi fare adesso.")}
+          </Text>
         </View>
-      </View>
+        {showNudge && (
+          <Card style={{ gap: 4 }}>
+            <Text style={kit.rowTitle}>{signal.message}</Text>
+            <Text style={kit.muted}>{signal.suggestion}</Text>
+            <Button label={tr("Got it", "Ok")} kind="quiet" onPress={() => setSignalDismissed(true)} />
+          </Card>
+        )}
+        <Button label={tr("Done", "Fatto")} onPress={() => void finish()} disabled={busy} />
+        <Button
+          label={remaining === 0 ? tr(`Another ${lengthSeconds / 60} minutes`, `Altri ${lengthSeconds / 60} minuti`) : running ? tr("Pause", "Pausa") : tr("Carry on", "Riprendi")}
+          kind="quiet"
+          onPress={toggleTimer}
+        />
+        <Button label={tr("Stop for now", "Per ora basta")} kind="quiet" onPress={() => void stopForNow()} />
+      </ScrollView>
     </GlassScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "transparent", padding: spacing.xl, alignItems: "center", justifyContent: "center" },
-  eyebrow: { color: colors.accent, fontSize: 13, fontWeight: "700", letterSpacing: 1, textTransform: "uppercase", marginBottom: 10 },
-  taskTitle: { ...typography.heading, color: colors.textPrimary, textAlign: "center", marginBottom: 24 },
-  stepCard: { borderRadius: radii.xl, padding: spacing.xl, width: "100%", marginBottom: 26 },
-  stepLabel: { color: colors.accent, fontSize: 11, fontWeight: "700", letterSpacing: 1, marginBottom: 8 },
-  stepText: { color: colors.textPrimary, fontSize: 18, lineHeight: 27, fontWeight: "600" },
-  timer: { fontSize: 64, fontVariant: ["tabular-nums"], color: colors.textPrimary, fontWeight: "300", marginBottom: 8 },
-  body: { color: colors.textSecondary, fontSize: 15, lineHeight: 22, textAlign: "center", marginBottom: 24 },
-  nudgeCard: {
-    width: "100%",
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.lg,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.accentSoft,
-  },
-  nudgeMessage: { color: colors.textPrimary, fontSize: 15, fontWeight: "600", marginBottom: 6 },
-  nudgeSuggestion: { color: colors.textSecondary, fontSize: 14, lineHeight: 21 },
-  nudgeDismiss: { marginTop: spacing.md, alignSelf: "flex-end" },
-  nudgeDismissText: { color: colors.accent, fontSize: 13, fontWeight: "600" },
-  controls: { width: "100%", gap: 10 },
-  primaryButton: { backgroundColor: colors.accent, paddingVertical: 15, alignItems: "center", borderRadius: radii.md },
-  primaryText: { color: colors.onAccent, fontSize: 15, fontWeight: "700" },
-  secondaryButton: { backgroundColor: colors.surface, paddingVertical: 14, alignItems: "center", borderRadius: radii.md, borderWidth: 1, borderColor: colors.border },
-  secondaryText: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
-  stopButton: { paddingVertical: 12, alignItems: "center" },
-  stopText: { color: colors.textMuted, fontSize: 14 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
-  link: { color: colors.accent, fontWeight: "600", marginTop: 10 },
+  body: { flexGrow: 1, paddingHorizontal: spacing.xxl, gap: spacing.sm },
+  middle: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.lg, paddingVertical: spacing.lg },
+  timer: { fontFamily: fonts.display, fontWeight: "700", fontSize: 64, color: colors.textPrimary, fontVariant: ["tabular-nums"] },
+  text: { textAlign: "center" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.xl },
 });

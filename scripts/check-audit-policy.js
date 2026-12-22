@@ -3,7 +3,7 @@
 
 const { spawnSync } = require('node:child_process');
 
-// npm registry/advisory state checked 2026-10-30. Keep this list exact and
+// npm registry/advisory state checked 2026-12-22. Keep this list exact and
 // temporary: any new high/critical advisory fails CI, and each entry says why it
 // cannot be fixed here.
 const ALLOWED_HIGH = new Map([
@@ -11,6 +11,16 @@ const ALLOWED_HIGH = new Map([
     packageName: "zod",
     affectedRange: "<4.6.6",
     reason: "only used by Expo's CLI and the ESLint hooks plugin at build time, never in the app; the only patched release is zod 4.6.6+, a major version those tools do not support yet. Remove once Expo ships a patched CLI.",
+  }],
+  ["GHSA-WP8C-JM64-5G84", {
+    packageName: "parse5",
+    affectedRange: ">=7.0.0 <8.1.1",
+    reason: "only used by jsdom in the test runner, never in the app; jsdom 26 needs parse5 7. Remove once jest-expo moves to a newer jsdom.",
+  }],
+  ["GHSA-RWWR-MCMF-WHXP", {
+    packageName: "plist",
+    affectedRange: "<5.0.1",
+    reason: "only used by Expo's config tools to write iOS project files at build time, from this repo's own files; the patched release is a major version simple-plist does not support. Remove once Expo updates xcode/simple-plist.",
   }],
 ]);
 

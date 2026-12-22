@@ -15,6 +15,7 @@ import { parseCourses } from "../../lib/study/parse";
 import { refreshStudyAlerts } from "../../lib/study/alerts";
 import { toDateKey, nowMs } from "../../lib/study/recurrence";
 import type { Course, Semester } from "../../lib/study/types";
+import { tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 export default function CoursesScreen() {
@@ -48,9 +49,9 @@ export default function CoursesScreen() {
       load();
     };
     if (s.archived) return void go();
-    Alert.alert(`Archive ${s.name}?`, "Its courses and timetable are hidden and their alerts stop. Notes, questions and errors are kept; you can bring it back any time.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Archive", onPress: () => void go() },
+    Alert.alert(tx("Archive {0}?", s.name), tx("Its courses and timetable are hidden and their alerts stop. Notes, questions and errors are kept; you can bring it back any time."), [
+      { text: tx("Cancel"), style: "cancel" },
+      { text: tx("Archive"), onPress: () => void go() },
     ]);
   };
 
@@ -67,35 +68,35 @@ export default function CoursesScreen() {
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
-        <SectionTitle>Add courses</SectionTitle>
+        <SectionTitle>{tx("Add courses")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
-          <Text style={kit.muted}>Say or type one course per line: code, title and units.</Text>
+          <Text style={kit.muted}>{tx("Say or type one course per line: code, title and units.")}</Text>
           <View style={styles.inputRow}>
             <TextInput
               value={text}
               onChangeText={setText}
-              placeholder={"CSC201 Data Structures 3 units\nMTH101 Calculus I 4 units"}
+              placeholder={tx("CSC201 Data Structures 3 units\nMTH101 Calculus I 4 units")}
               placeholderTextColor={colors.textPlaceholder}
               style={[kit.input, styles.flex, { minHeight: 90, textAlignVertical: "top" }]}
               multiline
               autoCapitalize="characters"
-              accessibilityLabel="Courses, one per line"
+              accessibilityLabel={tx("Courses, one per line")}
             />
             <VoiceButton onTranscript={(t) => setText((p) => (p ? `${p}\n${t}` : t))} />
           </View>
           {drafts.length > 0 && <Text style={kit.summary}>{drafts.map((d) => `${d.code}${d.credits ? ` (${d.credits})` : ""}`).join(", ")}</Text>}
-          {text.trim().length > 0 && drafts.length === 0 && <Text style={kit.muted}>No course code found yet, for example CSC201.</Text>}
-          <Button label={drafts.length ? `Add ${drafts.length} course${drafts.length === 1 ? "" : "s"}` : "Add courses"} onPress={addCourses} disabled={!drafts.length} />
+          {text.trim().length > 0 && drafts.length === 0 && <Text style={kit.muted}>{tx("No course code found yet, for example CSC201.")}</Text>}
+          <Button label={drafts.length ? tx("Add {0} course{1}", drafts.length, drafts.length === 1 ? "" : "s") : tx("Add courses")} onPress={addCourses} disabled={!drafts.length} />
         </Card>
 
         {semesters.map((s) => {
           const list = courses.filter((c) => c.semesterId === s.id);
           return (
             <View key={s.id} style={{ gap: spacing.sm }}>
-              <SectionTitle action={{ label: s.archived ? "Bring back" : "Archive", onPress: () => toggleArchive(s) }}>
-                {`${s.name}${s.archived ? " (archived)" : ""}`}
+              <SectionTitle action={{ label: s.archived ? tx("Bring back") : tx("Archive"), onPress: () => toggleArchive(s) }}>
+                {`${s.name}${s.archived ? tx(" (archived)") : ""}`}
               </SectionTitle>
-              {list.length === 0 && <Text style={kit.muted}>No courses.</Text>}
+              {list.length === 0 && <Text style={kit.muted}>{tx("No courses.")}</Text>}
               {list.map((c) => (
                 <TouchableOpacity key={c.id} onPress={() => router.push(`/study/course?id=${c.id}`)} style={[styles.row, { borderLeftColor: c.colour }, s.archived && { opacity: 0.6 }]} accessibilityRole="button">
                   <View style={styles.flex}>
@@ -109,11 +110,11 @@ export default function CoursesScreen() {
           );
         })}
 
-        <SectionTitle>New semester</SectionTitle>
+        <SectionTitle>{tx("New semester")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
-          <Text style={kit.muted}>Starting a new semester archives the current one.</Text>
-          <TextInput value={semName} onChangeText={setSemName} placeholder="e.g. 2026/27 second semester" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Semester name" maxLength={60} />
-          <Button label="Start semester" kind="secondary" onPress={newSemester} disabled={!semName.trim()} />
+          <Text style={kit.muted}>{tx("Starting a new semester archives the current one.")}</Text>
+          <TextInput value={semName} onChangeText={setSemName} placeholder={tx("e.g. 2026/27 second semester")} placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Semester name")} maxLength={60} />
+          <Button label={tx("Start semester")} kind="secondary" onPress={newSemester} disabled={!semName.trim()} />
         </Card>
       </ScrollView>
     </GlassScreen>

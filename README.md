@@ -36,12 +36,15 @@ Cloud sync and authentication are intentionally off. Core task data is local. Us
 
 | Screen | Purpose |
 | --- | --- |
-| Today | Chat interface — describe a task, get a first action |
-| Tasks | Task list with filter chips, first action display, status controls |
+| Today | The next small step, a check-in and quick capture |
+| Plan | Week, month and year, tasks, goals and routines |
+| Study | Courses with files, summaries, chat, flashcards and quizzes; timetable, mistakes to retry |
+| Talk | Voice and text assistant, phone actions with confirmation |
+| You | Pond of finished steps, spoken journal, moods, what Beginora noticed |
 | Task detail | First action hero, start focus session, done, snooze, retry, reminder, email handoff |
 | Focus | Five-minute timer, pause, resume, finish early, stop |
 | Calendar prep | User-requested calendar review, event selection, prepare-for-this flow |
-| Settings | Model manager, language, permissions, connections, and disclaimer; no all-data export/delete control is currently exposed |
+| Settings | Assistant, connections, reminders, study, privacy and backup, advanced |
 | Models | Download, select, cancel an active download, and delete on-device models; recovery after process restart is limited |
 | Onboarding | First-run disclaimer and product explanation |
 

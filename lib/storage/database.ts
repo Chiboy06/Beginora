@@ -43,6 +43,12 @@ export interface DocumentRecord {
   embedModel: string | null;
   courseId: string | null; // Study course this file belongs to
   fileUri: string | null; // kept original (Study course files only)
+  state?: "waiting" | "reading" | "paused" | "failed" | "ready";
+  pagesDone?: number;
+  pagesTotal?: number;
+  topics?: string[]; // titles found while reading
+  hash?: string | null; // MD5, to notice the same file added twice
+  error?: string | null; // why it failed, in words for the user
 }
 
 // A chunk with its embedding, as needed by the brute-force cosine retriever.
@@ -401,6 +407,42 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    // Files are saved first, then read page by page, so a stopped import
+    // continues where it was. Documents already here are finished.
+    version: 11,
+    sql: `
+      ALTER TABLE documents ADD COLUMN state TEXT NOT NULL DEFAULT 'ready';
+      ALTER TABLE documents ADD COLUMN pages_done INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE documents ADD COLUMN pages_total INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE documents ADD COLUMN topics TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE documents ADD COLUMN hash TEXT;
+      ALTER TABLE documents ADD COLUMN error TEXT;
+      ALTER TABLE documents ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    // What was finished, kept apart from tasks so removing or repeating a task
+    // never takes a stone out of the pond; and goals with their milestones.
+    version: 12,
+    sql: `
+      CREATE TABLE IF NOT EXISTS finished (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_finished_at ON finished(at DESC);
+      INSERT OR IGNORE INTO finished (id, kind, title, at)
+        SELECT 'task:' || id, 'task', title, completed_at FROM tasks WHERE completed_at IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS goals (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        milestones TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL
+      );
+    `,
+  },
 ];
 
 // Exported for testing. Applies every migration whose version exceeds the DB's
@@ -424,12 +466,27 @@ export async function runMigrations(database: SQLite.SQLiteDatabase): Promise<vo
   }
 }
 
+// expo-sqlite's withTransactionAsync is not exclusive: two at once share one
+// BEGIN, and one failing rolls back the other. Run them one after another.
+// shortcut: a single write made outside a transaction can still land inside one;
+// use withExclusiveTransactionAsync if that ever loses data. Never nest these.
+export function queueTransactions(database: SQLite.SQLiteDatabase): void {
+  const run = database.withTransactionAsync.bind(database);
+  let last: Promise<unknown> = Promise.resolve();
+  database.withTransactionAsync = (task) => {
+    const next = last.then(() => run(task));
+    last = next.catch(() => {});
+    return next;
+  };
+}
+
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (db) return db;
   if (dbPromise) return dbPromise;
 
   dbPromise = (async () => {
     const database = await SQLite.openDatabaseAsync("beginora.db");
+    queueTransactions(database);
     await database.execAsync(`
       CREATE TABLE IF NOT EXISTS messages (
         id TEXT PRIMARY KEY,
@@ -975,7 +1032,7 @@ export interface NewChunk {
   page: number | null;
   text: string;
   tokenCount: number;
-  embedding: Float32Array;
+  embedding: Float32Array | null; // null until a search model is installed
 }
 
 // Writes a document and its chunks in one transaction, replacing any chunks the
@@ -994,7 +1051,7 @@ export async function saveDocumentWithChunks(doc: DocumentRecord, chunks: NewChu
       await d.runAsync(
         `INSERT INTO chunks (id, document_id, ordinal, page, text, token_count, embedding, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        c.id, c.documentId, c.ordinal, c.page, c.text, c.tokenCount, f32ToBytes(c.embedding), now,
+        c.id, c.documentId, c.ordinal, c.page, c.text, c.tokenCount, c.embedding ? f32ToBytes(c.embedding) : null, now,
       );
     }
   });
@@ -1012,8 +1069,15 @@ export async function getDocuments(): Promise<DocumentRecord[]> {
     embed_model: string | null;
     course_id: string | null;
     file_uri: string | null;
+    state: NonNullable<DocumentRecord["state"]>;
+    pages_done: number;
+    pages_total: number;
+    topics: string;
+    hash: string | null;
+    error: string | null;
   }>(
-    `SELECT id, filename, mime, size_bytes, chunk_count, created_at, embed_model, course_id, file_uri
+    `SELECT id, filename, mime, size_bytes, chunk_count, created_at, embed_model, course_id, file_uri,
+            state, pages_done, pages_total, topics, hash, error
      FROM documents ORDER BY created_at DESC`,
   );
   return rows.map((r) => ({
@@ -1026,7 +1090,22 @@ export async function getDocuments(): Promise<DocumentRecord[]> {
     embedModel: r.embed_model,
     courseId: r.course_id,
     fileUri: r.file_uri,
+    state: r.state,
+    pagesDone: r.pages_done,
+    pagesTotal: r.pages_total,
+    topics: JSON.parse(r.topics),
+    hash: r.hash,
+    error: r.error,
   }));
+}
+
+// Read documents with text that no search model has indexed yet.
+export async function getUnembeddedDocuments(): Promise<string[]> {
+  const d = await getDatabase();
+  const rows = await d.getAllAsync<{ id: string }>(
+    "SELECT DISTINCT d.id FROM documents d JOIN chunks c ON c.document_id = d.id WHERE d.state = 'ready' AND c.embedding IS NULL",
+  );
+  return rows.map((r) => r.id);
 }
 
 // Deletes a document and its chunks atomically.
@@ -1054,21 +1133,21 @@ const CHUNK_SELECT = `SELECT c.id, c.document_id, c.ordinal, c.page, c.text, c.e
 function toChunks(rows: ChunkRow[]): StoredChunk[] {
   const out: StoredChunk[] = [];
   for (const r of rows) {
-    if (!r.embedding) continue;
     out.push({
       id: r.id,
       documentId: r.document_id,
       ordinal: r.ordinal,
       page: r.page,
       text: r.text,
-      embedding: bytesToF32(r.embedding),
+      // Empty until indexed: word search and quizzes only need the text.
+      embedding: r.embedding ? bytesToF32(r.embedding) : new Float32Array(0),
       embedModel: r.embed_model,
     });
   }
   return out;
 }
 
-// Loads every embedded chunk for the brute-force cosine retriever. Personal-scale
+// Loads every chunk for the brute-force cosine retriever. Personal-scale
 // corpora (dozens of docs, a few thousand chunks) fit comfortably in memory.
 export async function getAllChunks(): Promise<StoredChunk[]> {
   const d = await getDatabase();
@@ -1368,6 +1447,77 @@ export async function rollTaskForward(id: string, dueAt: number, completedAt = D
     "UPDATE tasks SET status = 'pending', completed_at = ?, due_at = ?, updated_at = ? WHERE id = ?",
     completedAt, dueAt, completedAt, id,
   );
+}
+
+// --- Finished things (the stones in the pond) ---
+
+export type FinishedKind = "task" | "step" | "focus" | "routine" | "quiz" | "milestone";
+
+export interface Finished {
+  id: string;
+  kind: FinishedKind;
+  title: string;
+  at: number;
+}
+
+// The same id counts once, so ticking a task on and off lays one stone.
+export async function logFinished(f: Finished): Promise<void> {
+  const d = await getDatabase();
+  await d.runAsync("INSERT OR IGNORE INTO finished (id, kind, title, at) VALUES (?, ?, ?, ?)", f.id, f.kind, f.title, f.at);
+}
+
+export async function unlogFinished(id: string): Promise<void> {
+  const d = await getDatabase();
+  await d.runAsync("DELETE FROM finished WHERE id = ?", id);
+}
+
+export async function getFinished(since = 0): Promise<Finished[]> {
+  const d = await getDatabase();
+  return d.getAllAsync<Finished>("SELECT id, kind, title, at FROM finished WHERE at >= ? ORDER BY at DESC", since);
+}
+
+// How often each task was started or put down since a time.
+export async function getOutcomesSince(since: number): Promise<TaskOutcomeRecord[]> {
+  const d = await getDatabase();
+  return d.getAllAsync<TaskOutcomeRecord>("SELECT id, task_id AS taskId, outcome, created_at AS createdAt FROM task_outcomes WHERE created_at >= ?", since);
+}
+
+// --- Goals and milestones ---
+
+export interface Milestone {
+  title: string;
+  done: boolean;
+}
+
+export interface Goal {
+  id: string;
+  title: string;
+  milestones: Milestone[];
+  createdAt: number;
+}
+
+export async function getGoals(): Promise<Goal[]> {
+  const d = await getDatabase();
+  const rows = await d.getAllAsync<{ id: string; title: string; milestones: string; created_at: number }>("SELECT * FROM goals ORDER BY created_at");
+  return rows.map((r) => {
+    let milestones: Milestone[] = [];
+    try {
+      milestones = JSON.parse(r.milestones) as Milestone[];
+    } catch {
+      // A damaged list shows as empty; the goal itself is kept.
+    }
+    return { id: r.id, title: r.title, milestones, createdAt: r.created_at };
+  });
+}
+
+export async function saveGoal(g: Goal): Promise<void> {
+  const d = await getDatabase();
+  await d.runAsync("INSERT OR REPLACE INTO goals (id, title, milestones, created_at) VALUES (?, ?, ?, ?)", g.id, g.title, JSON.stringify(g.milestones), g.createdAt);
+}
+
+export async function deleteGoal(id: string): Promise<void> {
+  const d = await getDatabase();
+  await d.runAsync("DELETE FROM goals WHERE id = ?", id);
 }
 
 // --- Mood and journal ---

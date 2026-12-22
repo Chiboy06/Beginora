@@ -5,7 +5,7 @@
 
 const RULES: { tool: string; test: RegExp }[] = [
   { tool: "get_screen_time", test: /\b(screen ?time|app usage|phone usage|time (i )?spent on|how (long|much time) (have i|did i|i)\b)/i },
-  { tool: "add_task", test: /^(please\s+)?(add|create|new|save|make)\s+(a\s+)?(new\s+)?task\b/i },
+  { tool: "add_task", test: /^(please\s+)?(add|create|new|save|make)\s+(a\s+)?(new\s+)?task\b|^(aggiungi|crea|nuova)\s+(un'?\s?)?(nuova\s+)?attività\b/i },
   { tool: "send_telegram", test: /\btelegram\b/i },
   { tool: "draft_email", test: /\be-?mail\b/i },
   {
@@ -16,15 +16,18 @@ const RULES: { tool: string; test: RegExp }[] = [
     tool: "get_calendar_events",
     test: /\b(what'?s|what is|what do i have|what have i got|show( me)?|check|list|read|any)\b[^.?!]*\b(calendar|schedule|agenda|events?|appointments?|meetings?)\b/i,
   },
-  { tool: "set_alarm", test: /\balarm\b|\bwake me( up)?\b/i },
+  { tool: "query_document", test: /\b(in|from|search|check|read|according to)\b[^.?!]*\b(my|the|this) (pdfs?|documents?|files?|slides|handouts?)\b|\b(nei|nel|dai|dal|cerca)\b[^.?!]*\b(miei|mio|il|i) (documenti|documento|file|pdf|dispense)\b/i },
+  { tool: "navigate_to", test: /^(please\s+)?(navigate|take me|directions|get me)\s+to\b|\bhow do i get to\b|^(portami|naviga|indicazioni)\b/i },
+  { tool: "search_contacts", test: /\b(what'?s|what is|find|look up|show)\b[^.?!]*\b(phone )?(number|contact)\b|\b(trova|cerca|qual è)\b[^.?!]*\b(numero|contatto)\b/i },
+  { tool: "set_alarm", test: /\balarm\b|\bwake me( up)?\b|\bsveglia(mi)?\b/i },
   { tool: "set_timer", test: /\btimer\b|\bcount ?down\b/i },
-  { tool: "set_reminder", test: /\bremind me\b|\breminder\b/i },
+  { tool: "set_reminder", test: /\bremind me\b|\breminder\b|\bricordami\b|\bpromemoria\b/i },
   { tool: "sms", test: /^(please\s+)?(text|sms|message)\b|\bsend (a |an )?(text|sms|message)\b|\b(type|write|draft|compose|prepare|create)\s+(an?\s+)?(sms( message)?|text( message)?|message)\s+(for|to)\b/i },
-  { tool: "make_call", test: /^(please\s+)?(call|phone|ring|dial)\b/i },
+  { tool: "make_call", test: /^(please\s+)?(call|phone|ring|dial|chiama|telefona)\b/i },
   { tool: "save_note", test: /\b(save|take|make|write|add)\b[^.?!]*\bnotes?\b|^note\b/i },
   {
     tool: "break_down_task",
-    test: /\b((i |i'?ve )?(need|have|got) to (start|do|finish|write|study|clean|prepare|submit|read|revise)\b|haven'?t (started|begun)|\bdue (today|tomorrow|soon|on|next|this)\b|break (it |this |that )?down|i'?m stuck|stuck on|keep (avoiding|putting off)|procrastinat|overwhelm|don'?t know where to start|help me (start|begin|get started)|can'?t (start|get started))/i,
+    test: /\b((i |i'?ve )?(need|have|got) to (start|do|finish|write|study|clean|prepare|submit|read|revise)\b|haven'?t (started|begun)|\bdue (today|tomorrow|soon|on|next|this)\b|break (it |this |that )?down|i'?m stuck|stuck on|keep (avoiding|putting off)|procrastinat|overwhelm|don'?t know where to start|help me (start|begin|get started)|can'?t (start|get started)|non riesco a (iniziare|cominciare)|non so da dove (iniziare|cominciare)|aiutami a (iniziare|cominciare)|continuo a rimandare)/i,
   },
 ];
 

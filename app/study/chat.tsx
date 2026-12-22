@@ -15,6 +15,7 @@ import { citeLabel, searchCourse, useStudyJob } from "../../lib/study/materials"
 import { getCourseSummary } from "../../lib/study/summarise";
 import { listen, stopListening } from "../../lib/voice/listen";
 import type { ChatMessage, Course } from "../../lib/study/types";
+import { tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 export default function CourseChatScreen() {
@@ -28,7 +29,6 @@ export default function CourseChatScreen() {
   const [listening, setListening] = useState(false);
   const [heard, setHeard] = useState("");
   const [speak, setSpeak] = useState(false);
-  const [noSearch, setNoSearch] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
@@ -42,10 +42,18 @@ export default function CourseChatScreen() {
     };
   }, [courseId]);
 
+  const sending = useRef(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+
   const send = useCallback(
     async (text: string) => {
       const q = text.trim();
-      if (!q || !course || thinking) return;
+      if (!q || !course || sending.current) return;
+      sending.current = true;
       setTyped("");
       const mine = await addChat({ courseId: course.id, role: "student", text: q, cites: [] });
       const history = [...messages, mine];
@@ -53,27 +61,27 @@ export default function CourseChatScreen() {
       setThinking(true);
       try {
         const hits = await searchCourse(course.id, q);
-        setNoSearch(hits === null);
         const summary = (await getCourseSummary(course.id))?.summary ?? null;
         const r = await courseChat({
           course: `${course.code} ${course.title}`,
           summary,
-          sources: (hits ?? []).map((h) => ({ text: h.text, label: citeLabel(h.cite) })),
+          sources: hits.map((h) => ({ text: h.text, label: citeLabel(h.cite) })),
           turns: history.map((m) => ({ role: m.role, text: m.text })),
         });
-        const reply = await addChat({ courseId: course.id, role: "tutor", text: r.text, cites: r.cited.map((i) => hits![i].cite) });
+        const reply = await addChat({ courseId: course.id, role: "tutor", text: r.text, cites: r.cited.map((i) => hits[i].cite) });
         setMessages([...history, reply]);
-        if (speak) {
+        if (speak && here.current) {
           Speech.stop();
           Speech.speak(r.text.replace(/\[\d+(?:\s*,\s*\d+)*\]/g, ""));
         }
       } catch (e) {
-        Alert.alert("Course chat", e instanceof Error ? e.message : String(e));
+        if (here.current) Alert.alert(tx("Course chat"), e instanceof Error ? e.message : String(e));
       } finally {
+        sending.current = false;
         setThinking(false);
       }
     },
-    [course, messages, speak, thinking],
+    [course, messages, speak],
   );
 
   // Opened with a question (from the reader or by voice): ask it once.
@@ -93,7 +101,7 @@ export default function CourseChatScreen() {
     try {
       const r = await listen({ onPartial: setHeard });
       if (r.status === "success") await send(r.text);
-      else if (r.status !== "cancelled") Alert.alert("Voice", r.error);
+      else if (r.status !== "cancelled") Alert.alert(tx("Voice"), r.error);
     } finally {
       setListening(false);
       setHeard("");
@@ -101,19 +109,18 @@ export default function CourseChatScreen() {
   };
 
   const clear = () =>
-    Alert.alert("Clear this chat?", "The messages are deleted. Your files and notes stay.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Clear", style: "destructive", onPress: () => void clearChat(courseId).then(() => setMessages([])) },
+    Alert.alert(tx("Clear this chat?"), tx("The messages are deleted. Your files and notes stay."), [
+      { text: tx("Cancel"), style: "cancel" },
+      { text: tx("Clear"), style: "destructive", onPress: () => void clearChat(courseId).then(() => setMessages([])) },
     ]);
 
   return (
     <GlassScreen>
-      <Stack.Screen options={{ title: course ? `${course.code} chat` : "Course chat" }} />
+      <Stack.Screen options={{ title: course ? tx("{0} chat", course.code) : tx("Course chat") }} />
       <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
-        {job && <Text style={kit.muted}>{job}. Answers wait until it finishes.</Text>}
-        {noSearch && <Text style={kit.muted}>No document-search model is installed, so answers use the course summary only. Add one (such as all-MiniLM-L6-v2) in Settings, Download a Model.</Text>}
+        {job && <Text style={kit.muted}>{job}{tx(". Answers wait until it finishes.")}</Text>}
         {messages.length === 0 && (
-          <Text style={kit.muted}>Ask anything about {course?.code ?? "this course"}. Answers come from your files and notes, with the page or slide they used.</Text>
+          <Text style={kit.muted}>{tx("Ask anything about")} {course?.code ?? tx("this course")}{tx(". Answers come from your files and notes, with the page or slide they used.")}</Text>
         )}
         {messages.map((m) => (
           <View key={m.id} style={[styles.bubble, m.role === "student" ? styles.me : styles.tutor]}>
@@ -125,7 +132,7 @@ export default function CourseChatScreen() {
                     key={`${c.documentId}-${c.page}-${i}`}
                     onPress={() => router.push(`/study/reader?docId=${encodeURIComponent(c.documentId)}${c.page ? `&page=${c.page}` : ""}`)}
                     accessibilityRole="link"
-                    accessibilityLabel={`Source ${i + 1}, ${citeLabel(c)}`}
+                    accessibilityLabel={tx("Source {0}, {1}", i + 1, citeLabel(c))}
                     style={styles.cite}
                   >
                     <Ionicons name="document-text-outline" size={14} color={colors.accent} />
@@ -137,21 +144,21 @@ export default function CourseChatScreen() {
           </View>
         ))}
         {thinking && <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.md }} />}
-        {listening && <Text style={kit.muted}>{heard || "Listening…"}</Text>}
+        {listening && <Text style={kit.muted}>{heard || tx("Listening…")}</Text>}
       </ScrollView>
       <View style={styles.bar}>
-        <TextInput value={typed} onChangeText={setTyped} onSubmitEditing={() => void send(typed)} placeholder="Ask about this course…" placeholderTextColor={colors.textPlaceholder} style={[kit.input, { flex: 1 }]} accessibilityLabel="Your question" returnKeyType="send" />
-        <TouchableOpacity onPress={() => void talk()} disabled={thinking} accessibilityRole="button" accessibilityLabel={listening ? "Stop listening" : "Ask by voice"} style={[styles.mic, listening && { backgroundColor: colors.error }]}>
+        <TextInput value={typed} onChangeText={setTyped} onSubmitEditing={() => void send(typed)} placeholder={tx("Ask about this course…")} placeholderTextColor={colors.textPlaceholder} style={[kit.input, { flex: 1 }]} accessibilityLabel={tx("Your question")} returnKeyType="send" />
+        <TouchableOpacity onPress={() => void talk()} disabled={thinking} accessibilityRole="button" accessibilityLabel={listening ? tx("Stop listening") : tx("Ask by voice")} style={[styles.mic, listening && { backgroundColor: colors.error }]}>
           <Ionicons name={listening ? "stop" : "mic"} size={26} color={colors.onAccent} />
         </TouchableOpacity>
       </View>
       <View style={styles.actions}>
         <View style={styles.speak}>
-          <Switch value={speak} onValueChange={setSpeak} accessibilityLabel="Speak replies aloud" />
-          <Text style={kit.muted}>Speak replies</Text>
+          <Switch value={speak} onValueChange={setSpeak} accessibilityLabel={tx("Speak replies aloud")} />
+          <Text style={kit.muted}>{tx("Speak replies")}</Text>
         </View>
-        <Button label="Send" kind="secondary" onPress={() => void send(typed)} disabled={thinking || !typed.trim()} />
-        <Button label="Clear" kind="quiet" onPress={clear} disabled={!messages.length} />
+        <Button label={tx("Send")} kind="secondary" onPress={() => void send(typed)} disabled={thinking || !typed.trim()} />
+        <Button label={tx("Clear")} kind="quiet" onPress={clear} disabled={!messages.length} />
       </View>
     </GlassScreen>
   );

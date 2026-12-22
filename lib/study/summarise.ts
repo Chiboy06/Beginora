@@ -14,8 +14,9 @@
 
 import { getDatabase, getDocumentChunks } from "../storage/database";
 import { getNotes, getPractice } from "./db";
-import { getMaterials, useStudyJob } from "./materials";
+import { getReadyMaterials, useStudyJob } from "./materials";
 import { studyWrite } from "./ai";
+import { tx } from "../ui/tr";
 
 export const SECTION_CHARS = 3000;
 // One model call's input. ~2,000 tokens plus the answer fits a 4,096 context.
@@ -183,7 +184,7 @@ export async function getCourseSummary(courseId: string): Promise<CourseSummary 
 // What a course summary is built from: each file's id and each note's id with
 // its last edit, so editing a note also makes the summary out of date.
 export async function courseSources(courseId: string): Promise<string[]> {
-  const files = (await getMaterials(courseId)).map((m) => m.id);
+  const files = (await getReadyMaterials(courseId)).map((m) => m.id);
   const notes = (await getNotes(courseId)).map((n) => `${n.id}@${n.updatedAt}`);
   return [...files, ...notes].sort();
 }
@@ -197,7 +198,7 @@ export async function summariseCourse(
 ): Promise<CourseSummary> {
   const setJob = useStudyJob.getState().set;
   try {
-    const files = await getMaterials(course.id);
+    const files = await getReadyMaterials(course.id);
     const inputs: string[] = [];
     for (let i = 0; i < files.length; i++) {
       const label = (l: string) => {
@@ -212,7 +213,7 @@ export async function summariseCourse(
       const body = [n.title, n.body, ...n.images.map((im) => im.reading ?? "")].join("\n").trim();
       if (body) inputs.push(`Note "${n.title || "Untitled"}":\n${body.slice(0, SECTION_CHARS)}`);
     }
-    if (!inputs.length) throw new Error("Add a file or a note to this course first.");
+    if (!inputs.length) throw new Error(tx("Add a file or a note to this course first."));
 
     onProgress("Putting the course together");
     setJob(`Summarising ${course.code}: putting it together`);

@@ -1,16 +1,110 @@
 // Small shared pieces for the planner, journal and routine screens. Every
-// control has a text label, a 44pt touch area and an accessibility role.
+// control has a text label, a 48dp touch area and an accessibility role.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, Switch, Text, TextInput, TouchableOpacity, Vibration, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, TextInput, TouchableOpacity, Vibration, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, radii, spacing, typography } from "../lib/theme";
-import { MOODS } from "../lib/planner/moods";
-import { addDays, dayLabel, monthGrid, REPEAT_LABELS, sameDay, startOfDay, timeLabel, weekDays } from "../lib/planner/schedule";
+import { colors, fonts, gradients, radii, shadow, spacing, typography } from "../lib/theme";
+import { MOODS, moodLabel } from "../lib/planner/moods";
+import { locale, tr } from "../lib/ui/tr";
+import { Face } from "./Water";
+import { addDays, dayLabel, monthGrid, repeatLabel, REPEATS, sameDay, startOfDay, timeLabel, weekDays } from "../lib/planner/schedule";
 import type { Repeat } from "../lib/storage/database";
 
+type IconName = React.ComponentProps<typeof Ionicons>["name"];
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+// Every button sinks a little under the finger and springs back.
+export function Press({ style, children, ...props }: Omit<PressableProps, "style" | "children"> & { style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const scale = useSharedValue(1);
+  const motion = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return (
+    <AnimatedPressable
+      accessibilityRole="button"
+      {...props}
+      onPressIn={() => { scale.set(withTiming(0.97, { duration: 90 })); }}
+      onPressOut={() => { scale.set(withSpring(1, { damping: 12, stiffness: 260 })); }}
+      style={[style, motion]}
+    >
+      {children}
+    </AnimatedPressable>
+  );
+}
+
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[kit.card, style]}>{children}</View>;
+  const own = StyleSheet.flatten(style)?.backgroundColor;
+  if (own) return <View style={[kit.card, style]}>{children}</View>;
+  return <LinearGradient colors={gradients.card} style={[kit.card, style]}>{children}</LinearGradient>;
+}
+
+// The one dark card on a screen: the next step, with white text.
+export function Hero({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <LinearGradient colors={gradients.hero} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} style={[kit.hero, style]}>{children}</LinearGradient>;
+}
+
+export function RoundButton({ icon, label, onPress, children }: { icon?: IconName; label: string; onPress: () => void; children?: ReactNode }) {
+  return (
+    <Press onPress={onPress} accessibilityLabel={label} style={kit.round}>
+      <LinearGradient colors={gradients.glass} style={[StyleSheet.absoluteFill, { borderRadius: 24 }]} />
+      {children ?? <Ionicons name={icon ?? "ellipse"} size={24} color={colors.textPrimary} />}
+    </Press>
+  );
+}
+
+// For the screens without a system header.
+export function TopBar({ title, onBack, right }: { title: string; onBack?: () => void; right?: ReactNode }) {
+  return (
+    <View style={kit.topBar}>
+      {onBack && <RoundButton icon="chevron-back" label={tr("Back", "Indietro")} onPress={onBack} />}
+      <Text style={kit.topTitle} numberOfLines={1}>{title}</Text>
+      {right}
+    </View>
+  );
+}
+
+export function Row({ title, sub, icon, left, right, onPress, label }: {
+  title: string; sub?: string; icon?: IconName; left?: ReactNode; right?: ReactNode; onPress?: () => void; label?: string;
+}) {
+  const body = (
+    <>
+      <LinearGradient colors={gradients.card} style={[StyleSheet.absoluteFill, { borderRadius: radii.lg }]} />
+      {left ?? (icon && <View style={kit.bubble}><Ionicons name={icon} size={20} color={colors.accent} /></View>)}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={kit.rowTitle} numberOfLines={2}>{title}</Text>
+        {!!sub && <Text style={kit.muted} numberOfLines={2}>{sub}</Text>}
+      </View>
+      {right ?? (onPress && <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />)}
+    </>
+  );
+  if (!onPress) return <View style={kit.row}>{body}</View>;
+  return <Press onPress={onPress} accessibilityLabel={label ?? [title, sub].filter(Boolean).join(", ")} style={kit.row}>{body}</Press>;
+}
+
+export function ToggleRow({ title, hint, value, onChange, disabled }: { title: string; hint?: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <View style={kit.toggle}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={kit.rowTitle}>{title}</Text>
+        {!!hint && <Text style={kit.muted}>{hint}</Text>}
+      </View>
+      <Switch value={value} onValueChange={onChange} disabled={disabled} trackColor={{ true: colors.accent, false: colors.border }} thumbColor="#FFFFFF" accessibilityLabel={title} accessibilityHint={hint} />
+    </View>
+  );
+}
+
+export function Segment<T extends string>({ options, value, onChange }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <View style={kit.segment} accessibilityRole="tablist">
+      {options.map((o) => (
+        <Pressable key={o.key} onPress={() => onChange(o.key)} accessibilityRole="tab" accessibilityState={{ selected: value === o.key }} style={kit.segmentItem}>
+          {value === o.key && <LinearGradient colors={gradients.pine} style={[StyleSheet.absoluteFill, { borderRadius: 24 }]} />}
+          <Text style={[kit.chipText, value === o.key && kit.chipTextOn]}>{o.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
 }
 
 export function SectionTitle({ children, action }: { children: string; action?: { label: string; onPress: () => void } }) {
@@ -27,41 +121,37 @@ export function SectionTitle({ children, action }: { children: string; action?: 
 }
 
 export function Button({
-  label, onPress, kind = "primary", icon, disabled, style,
+  label, onPress, kind = "primary", icon, disabled, style, light,
 }: {
   label: string;
   onPress: () => void;
-  kind?: "primary" | "secondary" | "quiet" | "danger";
-  icon?: React.ComponentProps<typeof Ionicons>["name"];
+  kind?: "primary" | "sun" | "secondary" | "quiet" | "danger";
+  icon?: IconName;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  // White text, for a quiet button on a Hero card.
+  light?: boolean;
 }) {
-  const color = kind === "primary" ? colors.onAccent : kind === "danger" ? colors.error : kind === "quiet" ? colors.accent : colors.textPrimary;
+  const color = light ? "#FFFFFF" : kind === "primary" ? colors.onAccent : kind === "sun" ? colors.onSun : kind === "danger" ? colors.error : kind === "quiet" ? colors.accent : colors.textPrimary;
   return (
-    <TouchableOpacity
+    <Press
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
-      activeOpacity={0.75}
       style={[kit.button, kit[kind], disabled && kit.disabled, style]}
     >
-      {icon && <Ionicons name={icon} size={18} color={color} />}
+      {(kind === "primary" || kind === "sun") && <LinearGradient colors={kind === "sun" ? gradients.sun : gradients.pine} style={[StyleSheet.absoluteFill, { borderRadius: 29 }]} />}
+      {icon && <Ionicons name={icon} size={20} color={color} />}
       <Text style={[kit.buttonText, { color }]}>{label}</Text>
-    </TouchableOpacity>
+    </Press>
   );
 }
 
 export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress: () => void }) {
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: !!selected }}
-      style={[kit.chip, selected && kit.chipOn]}
-    >
+    <Press onPress={onPress} accessibilityState={{ selected: !!selected }} style={[kit.chip, selected && kit.chipOn]}>
       <Text style={[kit.chipText, selected && kit.chipTextOn]}>{label}</Text>
-    </TouchableOpacity>
+    </Press>
   );
 }
 
@@ -70,17 +160,16 @@ export function MoodPicker({ value, onChange, keys }: { value: string | null; on
   return (
     <View style={kit.moodGrid}>
       {moods.map((m) => (
-        <TouchableOpacity
+        <Press
           key={m.key}
           onPress={() => onChange(m.key)}
-          accessibilityRole="button"
-          accessibilityLabel={m.label}
+          accessibilityLabel={moodLabel(m.key)}
           accessibilityState={{ selected: value === m.key }}
-          style={[kit.mood, value === m.key && kit.moodOn]}
+          style={[kit.mood, moods.length > 5 && { width: "23%" }, value === m.key && kit.moodOn]}
         >
-          <Text style={kit.moodEmoji}>{m.emoji}</Text>
-          <Text style={[kit.moodLabel, value === m.key && kit.moodLabelOn]}>{m.label}</Text>
-        </TouchableOpacity>
+          <Face mood={m.key} size={42} />
+          <Text style={kit.moodLabel} numberOfLines={1}>{moodLabel(m.key)}</Text>
+        </Press>
       ))}
     </View>
   );
@@ -105,11 +194,11 @@ export function WeekStrip({
             key={d.toDateString()}
             onPress={() => onSelect(d)}
             accessibilityRole="button"
-            accessibilityLabel={`${dayLabel(d, today)}${mark ? ", has items" : ""}`}
+            accessibilityLabel={`${dayLabel(d, today)}${mark ? tr(", has items", ", con impegni") : ""}`}
             accessibilityState={{ selected: on }}
             style={[kit.weekDay, on && kit.weekDayOn]}
           >
-            <Text style={[kit.weekName, on && kit.weekTextOn]}>{d.toLocaleDateString(undefined, { weekday: "short" })}</Text>
+            <Text style={[kit.weekName, on && kit.weekTextOn]}>{d.toLocaleDateString(locale(), { weekday: "short" })}</Text>
             <Text style={[kit.weekNum, on && kit.weekTextOn, sameDay(d, today) && !on && { color: colors.accent }]}>{d.getDate()}</Text>
             {typeof mark === "string" ? <Text style={kit.weekEmoji}>{mark}</Text> : <View style={[kit.dot, !mark && { opacity: 0 }, on && { backgroundColor: colors.onAccent }]} />}
           </TouchableOpacity>
@@ -126,44 +215,46 @@ export function MonthGrid({
   selected: Date;
   onSelect: (d: Date) => void;
   onMonth: (d: Date) => void;
-  marks: (d: Date) => number;
+  // How many things a day has, or one colour per kind of thing.
+  marks: (d: Date) => number | string[];
 }) {
   const days = monthGrid(month.getFullYear(), month.getMonth());
   const today = new Date();
   return (
     <View>
       <View style={kit.monthHead}>
-        <TouchableOpacity onPress={() => onMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} accessibilityRole="button" accessibilityLabel="Previous month" style={kit.iconBtn}>
+        <TouchableOpacity onPress={() => onMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} accessibilityRole="button" accessibilityLabel={tr("Previous month", "Mese precedente")} style={kit.iconBtn}>
           <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={kit.monthTitle} accessibilityRole="header">{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Text>
-        <TouchableOpacity onPress={() => onMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} accessibilityRole="button" accessibilityLabel="Next month" style={kit.iconBtn}>
+        <Text style={kit.monthTitle} accessibilityRole="header">{month.toLocaleDateString(locale(), { month: "long", year: "numeric" })}</Text>
+        <TouchableOpacity onPress={() => onMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} accessibilityRole="button" accessibilityLabel={tr("Next month", "Mese successivo")} style={kit.iconBtn}>
           <Ionicons name="chevron-forward" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
       </View>
       <View style={kit.gridRow}>
         {weekDays(today).map((d) => (
-          <Text key={d.getDay()} style={kit.gridHead}>{d.toLocaleDateString(undefined, { weekday: "narrow" })}</Text>
+          <Text key={d.getDay()} style={kit.gridHead}>{d.toLocaleDateString(locale(), { weekday: "narrow" })}</Text>
         ))}
       </View>
       <View style={kit.grid}>
         {days.map((d) => {
           const inMonth = d.getMonth() === month.getMonth();
           const on = sameDay(d, selected);
-          const count = marks(d);
+          const mark = marks(d);
+          const dots = typeof mark === "number" ? (mark ? [colors.accent] : []) : mark;
           return (
             <TouchableOpacity
               key={d.toDateString()}
               onPress={() => onSelect(d)}
               accessibilityRole="button"
-              accessibilityLabel={`${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}${count ? `, ${count} items` : ""}`}
+              accessibilityLabel={`${d.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}${dots.length ? tr(", has items", ", con impegni") : ""}`}
               accessibilityState={{ selected: on }}
               style={[kit.cell, on && kit.cellOn]}
             >
               <Text style={[kit.cellText, !inMonth && { color: colors.textMuted }, sameDay(d, today) && !on && { color: colors.accent, fontWeight: "700" }, on && { color: colors.onAccent }]}>
                 {d.getDate()}
               </Text>
-              <View style={[kit.dot, !count && { opacity: 0 }, on && { backgroundColor: colors.onAccent }]} />
+              <View style={kit.dots}>{dots.map((c) => <View key={c} style={[kit.dot, { backgroundColor: on ? colors.onAccent : c }]} />)}</View>
             </TouchableOpacity>
           );
         })}
@@ -208,8 +299,8 @@ export function StepTimer({ minutes, onFinish }: { minutes: number; onFinish?: (
     <View style={kit.timer}>
       <View style={kit.timerIcon}><Ionicons name="timer-outline" size={26} color={colors.accent} /></View>
       <View style={{ flex: 1 }}>
-        <Text style={kit.timerText} accessibilityLiveRegion="polite">{left === 0 ? "Time's up" : `${mm}:${ss}`}</Text>
-        <Text style={kit.timerHint}>{running ? "Time left" : left === 0 ? "Stop or keep going, both are fine." : `${minutes} min`}</Text>
+        <Text style={kit.timerText} accessibilityLiveRegion="polite">{left === 0 ? tr("Time's up", "Tempo scaduto") : `${mm}:${ss}`}</Text>
+        <Text style={kit.timerHint}>{running ? tr("Time left", "Tempo rimasto") : left === 0 ? tr("Stop or keep going, both are fine.", "Fermati o continua, va bene comunque.") : `${minutes} min`}</Text>
       </View>
       <TouchableOpacity
         onPress={() => {
@@ -217,7 +308,7 @@ export function StepTimer({ minutes, onFinish }: { minutes: number; onFinish?: (
           else { finished.current = false; setEndAt(Date.now() + (left === 0 ? minutes * 60 : left) * 1000); }
         }}
         accessibilityRole="button"
-        accessibilityLabel={running ? "Pause timer" : "Start timer"}
+        accessibilityLabel={running ? tr("Pause timer", "Ferma il timer") : tr("Start timer", "Avvia il timer")}
         style={kit.timerBtn}
       >
         <Ionicons name={running ? "pause" : "play"} size={26} color={colors.onAccent} />
@@ -254,20 +345,20 @@ export function ScheduleFields({ value, onChange }: { value: Schedule; onChange:
   const setClock = (hour: number, minute = 0) => onChange({ ...value, dueAt: withTime(due ?? now, hour, minute) });
 
   const days: { label: string; day: Date | null }[] = [
-    { label: "Sort later", day: null },
-    { label: "Today", day: now },
-    { label: "Tomorrow", day: addDays(now, 1) },
-    { label: "Next week", day: addDays(now, 7) },
+    { label: tr("Sort later", "Più tardi"), day: null },
+    { label: tr("Today", "Oggi"), day: now },
+    { label: tr("Tomorrow", "Domani"), day: addDays(now, 1) },
+    { label: tr("Next week", "Prossima settimana"), day: addDays(now, 7) },
   ];
 
   return (
     <View style={{ gap: spacing.md }}>
-      <Text style={kit.fieldLabel}>Day</Text>
+      <Text style={kit.fieldLabel}>{tr("Day", "Giorno")}</Text>
       <View style={kit.chips}>
         {days.map((d) => (
           <Chip key={d.label} label={d.label} selected={d.day ? !!due && sameDay(due, d.day) : !due} onPress={() => setDay(d.day)} />
         ))}
-        <Chip label={due && !days.some((d) => d.day && sameDay(due, d.day)) ? dayLabel(due) : "Pick a day"} selected={picking} onPress={() => setPicking((p) => !p)} />
+        <Chip label={due && !days.some((d) => d.day && sameDay(due, d.day)) ? dayLabel(due) : tr("Pick a day", "Scegli un giorno")} selected={picking} onPress={() => setPicking((p) => !p)} />
       </View>
       {picking && (
         <Card>
@@ -276,7 +367,7 @@ export function ScheduleFields({ value, onChange }: { value: Schedule; onChange:
       )}
       {due && (
         <>
-          <Text style={kit.fieldLabel}>Time</Text>
+          <Text style={kit.fieldLabel}>{tr("Time", "Ora")}</Text>
           <View style={kit.chips}>
             {TIMES.map((h) => (
               <Chip key={h} label={timeLabel(new Date(2000, 0, 1, h))} selected={due.getHours() === h && due.getMinutes() === 0} onPress={() => setClock(h)} />
@@ -291,25 +382,25 @@ export function ScheduleFields({ value, onChange }: { value: Schedule; onChange:
               placeholder="hh:mm"
               placeholderTextColor={colors.textPlaceholder}
               keyboardType="numbers-and-punctuation"
-              accessibilityLabel="Type a time, for example 18:30"
+              accessibilityLabel={tr("Type a time, for example 18:30", "Scrivi un orario, per esempio 18:30")}
               style={kit.timeInput}
               maxLength={5}
             />
           </View>
           <Text style={kit.summary}>{dayLabel(due)} · {timeLabel(due)}</Text>
-          <Text style={kit.fieldLabel}>Repeat</Text>
+          <Text style={kit.fieldLabel}>{tr("Repeat", "Ripeti")}</Text>
           <View style={kit.chips}>
-            {(Object.keys(REPEAT_LABELS) as Repeat[]).map((r) => (
-              <Chip key={r} label={REPEAT_LABELS[r]} selected={value.repeat === r} onPress={() => onChange({ ...value, repeat: r })} />
+            {REPEATS.map((r) => (
+              <Chip key={r} label={repeatLabel(r)} selected={value.repeat === r} onPress={() => onChange({ ...value, repeat: r })} />
             ))}
           </View>
           <View style={kit.switchRow}>
-            <Text style={kit.switchLabel}>Remind me at this time</Text>
+            <Text style={kit.switchLabel}>{tr("Remind me at this time", "Ricordamelo a quest'ora")}</Text>
             <Switch
               value={value.remind}
               onValueChange={(remind) => onChange({ ...value, remind })}
               trackColor={{ true: colors.accent, false: colors.border }}
-              accessibilityLabel="Remind me at this time"
+              accessibilityLabel={tr("Remind me at this time", "Ricordamelo a quest'ora")}
             />
           </View>
         </>
@@ -319,61 +410,45 @@ export function ScheduleFields({ value, onChange }: { value: Schedule; onChange:
 }
 
 export const kit = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    padding: spacing.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderLight,
-  },
+  card: { borderRadius: radii.xl, padding: spacing.xl, backgroundColor: colors.surface, ...shadow.sm },
   sectionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.xl, marginBottom: spacing.sm },
   sectionTitle: { ...typography.headline, color: colors.textPrimary },
-  sectionAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
+  sectionAction: { minHeight: 48, justifyContent: "center", paddingHorizontal: spacing.sm },
   link: { ...typography.subheadline, color: colors.accent, fontWeight: "600" },
   button: {
-    minHeight: 50,
-    borderRadius: radii.lg,
-    paddingHorizontal: spacing.lg,
+    minHeight: 58,
+    borderRadius: 29,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.sm,
   },
-  primary: { backgroundColor: colors.accent },
-  secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  quiet: { backgroundColor: "transparent" },
-  danger: { backgroundColor: "transparent" },
+  primary: { backgroundColor: colors.accent, ...shadow.md },
+  secondary: { backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.accentSoft },
+  sun: { backgroundColor: colors.sun, ...shadow.md },
+  quiet: { backgroundColor: "transparent", minHeight: 48 },
+  danger: { backgroundColor: "transparent", minHeight: 48 },
   disabled: { opacity: 0.45 },
-  buttonText: { ...typography.button, fontSize: 16 },
+  buttonText: { ...typography.button, fontWeight: "700", textAlign: "center", flexShrink: 1 },
   chip: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: radii.full,
+    minHeight: 48,
+    paddingHorizontal: 18,
+    borderRadius: 24,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.accentSoft,
     justifyContent: "center",
   },
   chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   chipText: { ...typography.subheadline, color: colors.textPrimary, fontWeight: "600" },
   chipTextOn: { color: colors.onAccent },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, alignItems: "center" },
-  moodGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  mood: {
-    width: "23%",
-    minWidth: 72,
-    flexGrow: 1,
-    alignItems: "center",
-    paddingVertical: spacing.md,
-    borderRadius: radii.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-  },
-  moodOn: { borderColor: colors.accent, backgroundColor: colors.accentMuted, borderWidth: 2 },
-  moodEmoji: { fontSize: 28 },
-  moodLabel: { ...typography.footnote, color: colors.textSecondary, marginTop: 4, fontWeight: "600" },
-  moodLabelOn: { color: colors.textPrimary },
+  moodGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: spacing.sm },
+  mood: { width: "19%", minHeight: 74, alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 20 },
+  moodOn: { backgroundColor: colors.accentMuted },
+  moodLabel: { ...typography.caption, color: colors.textPrimary, fontWeight: "600" },
   weekRow: { flexDirection: "row", gap: 4 },
   weekDay: { flex: 1, alignItems: "center", paddingVertical: spacing.sm, borderRadius: radii.lg, minHeight: 64, gap: 2 },
   weekDayOn: { backgroundColor: colors.accent },
@@ -382,33 +457,25 @@ export const kit = StyleSheet.create({
   weekTextOn: { color: colors.onAccent },
   weekEmoji: { fontSize: 14, lineHeight: 16 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent, marginTop: 4 },
+  dots: { flexDirection: "row", gap: 3, height: 10 },
   monthHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.sm },
   monthTitle: { ...typography.headline, color: colors.textPrimary },
-  iconBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  iconBtn: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   gridRow: { flexDirection: "row" },
   gridHead: { flex: 1, textAlign: "center", ...typography.caption, color: colors.textMuted, fontWeight: "600", marginBottom: 4 },
   grid: { flexDirection: "row", flexWrap: "wrap" },
-  cell: { width: `${100 / 7}%`, height: 46, alignItems: "center", justifyContent: "center", borderRadius: radii.md },
+  cell: { width: `${100 / 7}%`, height: 50, alignItems: "center", justifyContent: "center", borderRadius: radii.md },
   cellOn: { backgroundColor: colors.accent },
   cellText: { ...typography.callout, color: colors.textPrimary },
-  timer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    padding: spacing.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderLight,
-  },
+  timer: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surface, borderRadius: radii.xl, padding: spacing.lg, ...shadow.sm },
   timerIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.accentMuted, alignItems: "center", justifyContent: "center" },
-  timerText: { fontSize: 34, fontWeight: "700", color: colors.textPrimary, fontVariant: ["tabular-nums"] },
+  timerText: { fontSize: 34, fontFamily: fonts.display, fontWeight: "700", color: colors.textPrimary, fontVariant: ["tabular-nums"] },
   timerHint: { ...typography.footnote, color: colors.textSecondary },
   timerBtn: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
-  fieldLabel: { ...typography.footnote, color: colors.textSecondary, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.4 },
+  fieldLabel: { ...typography.footnote, color: colors.textSecondary, fontWeight: "600" },
   timeInput: {
-    minHeight: 40,
-    minWidth: 76,
+    minHeight: 48,
+    minWidth: 84,
     paddingHorizontal: 12,
     borderRadius: radii.full,
     borderWidth: 1,
@@ -421,7 +488,7 @@ export const kit = StyleSheet.create({
   switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 },
   switchLabel: { ...typography.body, color: colors.textPrimary, flex: 1 },
   input: {
-    minHeight: 50,
+    minHeight: 56,
     borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.border,
@@ -431,9 +498,21 @@ export const kit = StyleSheet.create({
     color: colors.textPrimary,
     ...typography.body,
   },
-  screenPad: { padding: spacing.xl, paddingBottom: 120 },
+  screenPad: { padding: spacing.xxl, paddingBottom: 120 },
   h1: { ...typography.title1, color: colors.textPrimary },
   sub: { ...typography.subheadline, color: colors.textSecondary, marginTop: 4 },
   body: { ...typography.body, color: colors.textPrimary },
   muted: { ...typography.footnote, color: colors.textMuted },
+  hero: { borderRadius: radii.xxl, padding: 22, gap: spacing.md, ...shadow.lg },
+  heroEyebrow: { ...typography.subheadline, color: "#E3F2ED" },
+  heroTitle: { ...typography.title2, fontSize: 25, lineHeight: 30, color: "#FFFFFF" },
+  round: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.glassBorder, ...shadow.sm },
+  topBar: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 48 },
+  topTitle: { ...typography.subheadline, color: colors.textMuted, fontWeight: "600", flex: 1 },
+  row: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: spacing.lg, paddingVertical: 10, borderRadius: radii.lg, backgroundColor: colors.surface, ...shadow.sm },
+  rowTitle: { ...typography.headline, color: colors.textPrimary },
+  bubble: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accentMuted, alignItems: "center", justifyContent: "center" },
+  toggle: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
+  segment: { flexDirection: "row", gap: 4, padding: 4, borderRadius: 28, backgroundColor: colors.glass },
+  segmentItem: { flex: 1, minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
 });

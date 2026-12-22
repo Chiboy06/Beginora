@@ -8,7 +8,9 @@ import { v4 as uuid } from "uuid";
 import { Button, Card, Chip, MoodPicker, SectionTitle, kit } from "../../components/Kit";
 import { GlassScreen } from "../../components/GlassSurface";
 import { deleteJournalEntry, getJournalEntries, saveJournalEntry } from "../../lib/storage/database";
-import { HELPED_TAGS } from "../../lib/planner/moods";
+import { helpedLabel, HELPED_TAGS } from "../../lib/planner/moods";
+import { crisisReply } from "../../lib/ai/decomposer";
+import { tr } from "../../lib/ui/tr";
 import { colors, spacing } from "../../lib/theme";
 
 export default function JournalEntryScreen() {
@@ -38,7 +40,10 @@ export default function JournalEntryScreen() {
   const toggle = (t: string) => setTags((all) => (all.includes(t) ? all.filter((x) => x !== t) : [...all, t]));
   const canSave = !!mood || !!body.trim() || !!title.trim();
 
+  const [saving, setSaving] = useState(false);
   const save = async () => {
+    if (saving) return;
+    setSaving(true);
     try {
       await saveJournalEntry({
         id: params.id ?? uuid(),
@@ -49,67 +54,70 @@ export default function JournalEntryScreen() {
         createdAt,
       });
       router.back();
+      const support = crisisReply(`${title} ${body}`);
+      if (support) Alert.alert("", support);
     } catch {
-      Alert.alert("Not saved", "Please try again in a moment.");
+      setSaving(false);
+      Alert.alert(tr("That didn't save", "Non salvato"), tr("Your words are still here. Please try again.", "Le tue parole sono ancora qui. Riprova."));
     }
   };
 
   const remove = () =>
-    Alert.alert("Delete this entry?", undefined, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: async () => { await deleteJournalEntry(params.id!).catch(() => {}); router.back(); } },
+    Alert.alert(tr("Delete this entry?", "Eliminare questa pagina?"), undefined, [
+      { text: tr("Cancel", "Annulla"), style: "cancel" },
+      { text: tr("Delete", "Elimina"), style: "destructive", onPress: async () => { await deleteJournalEntry(params.id!).catch(() => {}); router.back(); } },
     ]);
 
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.md }]} keyboardShouldPersistTaps="handled">
-        <Text style={kit.h1} accessibilityRole="header">How was your day?</Text>
-        <Text style={kit.sub}>Pick what fits. There are no wrong answers.</Text>
+        <Text style={kit.h1} accessibilityRole="header">{params.mood && !editing ? tr("Want to add a word?", "Vuoi aggiungere una parola?") : tr("How was your day?", "Com'è andata oggi?")}</Text>
+        <Text style={kit.sub}>{tr("Pick what fits. There are no wrong answers.", "Scegli quello che va bene. Non ci sono risposte sbagliate.")}</Text>
         <MoodPicker value={mood} onChange={setMood} />
 
-        <SectionTitle>A few words (optional)</SectionTitle>
+        <SectionTitle>{tr("A few words (optional)", "Due parole (facoltativo)")}</SectionTitle>
         <TextInput
           value={title}
           onChangeText={setTitle}
-          placeholder="Title, e.g. A slow start"
+          placeholder={tr("Title, e.g. A slow start", "Titolo, es. Una partenza lenta")}
           placeholderTextColor={colors.textPlaceholder}
           style={kit.input}
           maxLength={80}
-          accessibilityLabel="Title"
+          accessibilityLabel={tr("Title", "Titolo")}
         />
         <TextInput
           value={body}
           onChangeText={setBody}
-          placeholder="How did it go? A few words are enough."
+          placeholder={tr("How did it go? A few words are enough.", "Com'è andata? Bastano due parole.")}
           placeholderTextColor={colors.textPlaceholder}
           style={[kit.input, { minHeight: 120, textAlignVertical: "top" }]}
           multiline
           maxLength={4000}
-          accessibilityLabel="How did it go"
+          accessibilityLabel={tr("How did it go", "Com'è andata")}
         />
 
-        <SectionTitle>What helped or what you liked</SectionTitle>
+        <SectionTitle>{tr("What helped", "Cosa ha aiutato")}</SectionTitle>
         <Card style={{ gap: spacing.md }}>
           <View style={kit.chips}>
             {[...HELPED_TAGS, ...tags.filter((t) => !HELPED_TAGS.includes(t))].map((t) => (
-              <Chip key={t} label={t} selected={tags.includes(t)} onPress={() => toggle(t)} />
+              <Chip key={t} label={helpedLabel(t)} selected={tags.includes(t)} onPress={() => toggle(t)} />
             ))}
           </View>
           <TextInput
             value={custom}
             onChangeText={setCustom}
-            placeholder="Add your own"
+            placeholder={tr("Add your own", "Aggiungi il tuo")}
             placeholderTextColor={colors.textPlaceholder}
             style={kit.input}
             maxLength={30}
             onSubmitEditing={() => { if (custom.trim()) { toggle(custom.trim()); setCustom(""); } }}
             returnKeyType="done"
-            accessibilityLabel="Add your own thing that helped"
+            accessibilityLabel={tr("Add your own", "Aggiungi il tuo")}
           />
         </Card>
 
-        <Button label="Save" onPress={save} disabled={!canSave} style={{ marginTop: spacing.md }} />
-        {editing && <Button label="Delete entry" kind="danger" icon="trash-outline" onPress={remove} />}
+        <Button label={tr("Save to my journal", "Salva nel diario")} onPress={save} disabled={!canSave || saving} style={{ marginTop: spacing.md }} />
+        {editing && <Button label={tr("Delete entry", "Elimina pagina")} kind="danger" icon="trash-outline" onPress={remove} />}
       </ScrollView>
     </GlassScreen>
   );

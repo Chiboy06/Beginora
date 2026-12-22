@@ -15,6 +15,7 @@ import { askForStudyAlerts, refreshStudyAlerts } from "../../lib/study/alerts";
 import { phoneEvents } from "../../lib/study/calendar-sync";
 import { prefs } from "../../lib/store/prefs";
 import { DEFAULT_ALERTS, type Course, type DayType } from "../../lib/study/types";
+import { locale, tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,8 +57,8 @@ export default function PlanScreen() {
   const code = (id: string | null) => courses.find((c) => c.id === id);
 
   const make = async () => {
-    if (!DATE.test(from) || !DATE.test(to) || to < from) return Alert.alert("Dates", "Use the form 2026-12-01, with the end after the start.");
-    if (!courses.length) return Alert.alert("No courses", "Add your courses first.");
+    if (!DATE.test(from) || !DATE.test(to) || to < from) return Alert.alert(tx("Dates"), tx("Use the form 2026-12-01, with the end after the start."));
+    if (!courses.length) return Alert.alert(tx("No courses"), tx("Add your courses first."));
     // Phone and Google calendar events, if calendar access was given: study
     // blocks are not planned on top of them.
     const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -104,39 +105,39 @@ export default function PlanScreen() {
         <Card style={{ gap: spacing.sm }}>
           <View style={styles.row}>
             <View style={styles.flex}>
-              <Text style={kit.fieldLabel}>From</Text>
-              <TextInput value={from} onChangeText={setFrom} style={kit.input} accessibilityLabel="Plan from" />
+              <Text style={kit.fieldLabel}>{tx("From")}</Text>
+              <TextInput value={from} onChangeText={setFrom} style={kit.input} accessibilityLabel={tx("Plan from")} />
             </View>
             <View style={styles.flex}>
-              <Text style={kit.fieldLabel}>To</Text>
-              <TextInput value={to} onChangeText={setTo} style={kit.input} accessibilityLabel="Plan to" />
+              <Text style={kit.fieldLabel}>{tx("To")}</Text>
+              <TextInput value={to} onChangeText={setTo} style={kit.input} accessibilityLabel={tx("Plan to")} />
             </View>
           </View>
           <Text style={kit.muted}>
-            Uses your day types for each date, each course's topics and exam date, and gives your weakest course ({courses[0]?.code ?? "none yet"}) extra slots near the end.
+            {tx("Uses your day types for each date, each course's topics and exam date, and gives your weakest course (")}{courses[0]?.code ?? tx("none yet")}{tx(") extra slots near the end.")}
           </Text>
           <View style={styles.row}>
-            <Button label="Make plan" onPress={() => void make()} style={styles.flex} />
-            <Button label="Day types" kind="secondary" onPress={() => router.push("/study/day-types")} />
+            <Button label={tx("Make plan")} onPress={() => void make()} style={styles.flex} />
+            <Button label={tx("Day types")} kind="secondary" onPress={() => router.push("/study/day-types")} />
           </View>
         </Card>
 
-        {items && items.length === 0 && <Text style={kit.muted}>No blocks: check that your weekdays have day types with blocks.</Text>}
+        {items && items.length === 0 && <Text style={kit.muted}>{tx("No blocks: check that your weekdays have day types with blocks.")}</Text>}
         {dates.map((d) => (
           <View key={d} style={{ gap: spacing.xs }}>
-            <SectionTitle>{new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}</SectionTitle>
+            <SectionTitle>{new Date(`${d}T12:00:00`).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "short" })}</SectionTitle>
             {items!.filter((i) => i.date === d).map((i) => (
               <View key={`${i.date}${i.start}`} style={[styles.item, { borderLeftColor: code(i.courseId)?.colour ?? colors.accent }]}>
                 <Text style={styles.time}>{i.start}–{i.end}</Text>
                 <Text style={[styles.text, styles.flex]}>{i.title}</Text>
-                <TouchableOpacity onPress={() => setItems(items!.filter((x) => x !== i))} accessibilityRole="button" accessibilityLabel={`Remove ${i.title}`} style={styles.icon}>
+                <TouchableOpacity onPress={() => setItems(items!.filter((x) => x !== i))} accessibilityRole="button" accessibilityLabel={tx("Remove {0}", i.title)} style={styles.icon}>
                   <Ionicons name="close" size={20} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
             ))}
           </View>
         ))}
-        {items && items.length > 0 && <Button label={`Save ${items.length} blocks`} onPress={() => void save()} />}
+        {items && items.length > 0 && <Button label={tx("Save {0} blocks", items.length)} onPress={() => void save()} />}
       </ScrollView>
     </GlassScreen>
   );

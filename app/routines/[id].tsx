@@ -7,8 +7,9 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { v4 as uuid } from "uuid";
 import { Button, Card, MoodPicker, StepTimer, kit } from "../../components/Kit";
 import { GlassScreen } from "../../components/GlassSurface";
-import { getRoutines, saveJournalEntry, type Routine } from "../../lib/storage/database";
+import { getRoutines, logFinished, saveJournalEntry, type Routine } from "../../lib/storage/database";
 import { QUICK_MOODS } from "../../lib/planner/moods";
+import { tx } from "../../lib/ui/tr";
 import { colors, spacing, typography } from "../../lib/theme";
 
 export default function RunRoutineScreen() {
@@ -37,8 +38,8 @@ export default function RunRoutineScreen() {
     return (
       <GlassScreen>
         <View style={kit.screenPad}>
-          <Text style={kit.body}>This routine isn't available.</Text>
-          <Button label="Go back" kind="quiet" onPress={() => router.back()} />
+          <Text style={kit.body}>{tx("This routine isn't available.")}</Text>
+          <Button label={tx("Go back")} kind="quiet" onPress={() => router.back()} />
         </View>
       </GlassScreen>
     );
@@ -54,21 +55,22 @@ export default function RunRoutineScreen() {
 
   if (finished) {
     const finish = async () => {
+      if (doneCount > 0) await logFinished({ id: uuid(), kind: "routine", title: routine.name, at: Date.now() }).catch(() => {});
       if (mood) {
-        await saveJournalEntry({ id: uuid(), mood, title: routine.name, body: `${doneCount} of ${routine.steps.length} steps done.`, tags: ["Routine"], createdAt: Date.now() }).catch(() => {});
+        await saveJournalEntry({ id: uuid(), mood, title: routine.name, body: tx("{0} of {1} steps done.", doneCount, routine.steps.length), tags: ["Routine"], createdAt: Date.now() }).catch(() => {});
       }
       router.back();
     };
     return (
       <GlassScreen>
         <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.lg }]}>
-          <Text style={kit.h1} accessibilityRole="header">Routine finished</Text>
-          <Text style={kit.sub}>{doneCount} of {routine.steps.length} steps done. Every step counts, and so does stopping.</Text>
+          <Text style={kit.h1} accessibilityRole="header">{tx("Routine finished")}</Text>
+          <Text style={kit.sub}>{doneCount} {tx("of")} {routine.steps.length} {tx("steps done. Every step counts, and so does stopping.")}</Text>
           <Card style={{ gap: spacing.md }}>
-            <Text style={styles.label}>How do you feel? (optional)</Text>
+            <Text style={styles.label}>{tx("How do you feel? (optional)")}</Text>
             <MoodPicker value={mood} onChange={setMood} keys={QUICK_MOODS} />
           </Card>
-          <Button label="Done" onPress={finish} />
+          <Button label={tx("Done")} onPress={finish} />
         </ScrollView>
       </GlassScreen>
     );
@@ -79,15 +81,15 @@ export default function RunRoutineScreen() {
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.lg }]}>
-        <Text style={styles.progress} accessibilityLiveRegion="polite">Step {index + 1} of {routine.steps.length}</Text>
+        <Text style={styles.progress} accessibilityLiveRegion="polite">{tx("Step")} {index + 1} {tx("of")} {routine.steps.length}</Text>
         <View style={styles.bar}><View style={[styles.barFill, { width: `${(index / routine.steps.length) * 100}%` }]} /></View>
         <Text style={kit.h1} accessibilityRole="header">{step.title}</Text>
-        <Text style={kit.sub}>{smaller ? "Just one minute. That counts." : `${step.minutes} min`}</Text>
+        <Text style={kit.sub}>{smaller ? tx("Just one minute. That counts.") : `${step.minutes} min`}</Text>
         <StepTimer minutes={minutes} onFinish={onFinish} />
-        {timeUp && <Text style={kit.body}>Time's up. Finish when you're ready, or move on.</Text>}
-        <Button label="Done, next step" icon="checkmark" onPress={() => next(true)} />
-        {!smaller && <Button label="Make it smaller" kind="secondary" onPress={() => setSmaller(true)} />}
-        <Button label="Skip this step" kind="quiet" onPress={() => next(false)} />
+        {timeUp && <Text style={kit.body}>{tx("Time's up. Finish when you're ready, or move on.")}</Text>}
+        <Button label={tx("Done, next step")} icon="checkmark" onPress={() => next(true)} />
+        {!smaller && <Button label={tx("Make it smaller")} kind="secondary" onPress={() => setSmaller(true)} />}
+        <Button label={tx("Skip this step")} kind="quiet" onPress={() => next(false)} />
       </ScrollView>
     </GlassScreen>
   );

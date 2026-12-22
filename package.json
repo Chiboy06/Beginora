@@ -1,6 +1,6 @@
 {
   "name": "beginora",
-  "version": "0.2.20",
+  "version": "0.2.21",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -15,8 +15,9 @@
     "test:relay": "npm --prefix relay test"
   },
   "dependencies": {
+    "@expo-google-fonts/bricolage-grotesque": "^0.4.2",
+    "@expo-google-fonts/figtree": "^0.4.1",
     "@expo/vector-icons": "^15.0.2",
-    "@tanstack/react-query": "^5.104.1",
     "expo": "~58.0.21",
     "expo-background-task": "~58.0.11",
     "expo-blur": "~58.0.5",
@@ -33,6 +34,7 @@
     "expo-mail-composer": "~58.0.3",
     "expo-network": "~58.0.4",
     "expo-notifications": "~58.1.7",
+    "expo-pdf-text-extract": "1.1.0",
     "expo-router": "~58.0.28",
     "expo-secure-store": "~58.0.2",
     "expo-sharing": "~58.0.24",
@@ -56,6 +58,7 @@
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.10.1",
     "react-native-screens": "~4.30.0",
+    "react-native-svg": "15.16.0",
     "react-native-webview": "14.0.1",
     "react-native-worklets": "0.13.0",
     "uuid": "^13.0.0",

@@ -2,7 +2,7 @@
 // on-device models loop or copy earlier replies on exactly these turns (seen
 // with qwen3:0.6b); answering them in code is instant and never repeats.
 
-import { CRISIS_REPLY, isCrisis } from "../ai/decomposer";
+import { crisisReply } from "../ai/decomposer";
 
 type Kind = "greeting" | "how_are_you" | "thanks" | "capabilities" | "feeling" | "plan_week";
 
@@ -45,7 +45,8 @@ const REPLIES: Record<Kind, ((name: string) => string)[]> = {
 // turn: how many replies came before, so consecutive answers vary.
 export function smallTalkReply(text: string, name: string, turn: number): string | null {
   const said = text.trim();
-  if (isCrisis(said)) return CRISIS_REPLY;
+  const crisis = crisisReply(said);
+  if (crisis) return crisis;
   const match = PATTERNS.find((p) => p.test.test(said));
   if (!match) return null;
   const options = REPLIES[match.kind];

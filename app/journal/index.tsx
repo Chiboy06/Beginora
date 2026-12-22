@@ -7,8 +7,10 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { Button, Card, Chip, SectionTitle, WeekStrip, kit } from "../../components/Kit";
 import { GlassScreen } from "../../components/GlassSurface";
 import { getJournalEntries, type JournalEntry } from "../../lib/storage/database";
-import { moodFor, MOODS } from "../../lib/planner/moods";
+import { helpedLabel, moodFor, moodLabel, MOODS } from "../../lib/planner/moods";
 import { addDays, sameDay, startOfDay, startOfWeek, timeLabel } from "../../lib/planner/schedule";
+import { longDay, tr } from "../../lib/ui/tr";
+import { Face } from "../../components/Water";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 import { prefs } from "../../lib/store/prefs";
 import { setMoodCheckIn } from "../../lib/planner/mood-checkin";
@@ -42,8 +44,8 @@ export default function JournalScreen() {
       <ScrollView contentContainerStyle={kit.screenPad}>
         <Card>
           <View style={styles.nav}>
-            <Button label="‹ Week" kind="quiet" onPress={() => setSelected(addDays(selected, -7))} />
-            <Button label="Week ›" kind="quiet" onPress={() => setSelected(addDays(selected, 7))} />
+            <Button label={tr("Previous week", "Settimana prima")} kind="quiet" onPress={() => setSelected(addDays(selected, -7))} />
+            <Button label={tr("Next week", "Settimana dopo")} kind="quiet" onPress={() => setSelected(addDays(selected, 7))} />
           </View>
           <WeekStrip
             selected={selected}
@@ -52,16 +54,17 @@ export default function JournalScreen() {
           />
         </Card>
 
-        <Button label="How was your day?" icon="add" onPress={() => router.push("/journal/new")} style={{ marginTop: spacing.lg }} />
+        <Button label={tr("Tell me about today", "Raccontami di oggi")} kind="sun" icon="mic" onPress={() => router.push("/journal/talk")} style={{ marginTop: spacing.lg }} />
+        <Button label={tr("Type instead", "Preferisco scrivere")} kind="quiet" onPress={() => router.push("/journal/new")} />
 
         <Card style={{ marginTop: spacing.md, gap: spacing.sm }}>
           <View style={kit.switchRow}>
-            <Text style={kit.switchLabel}>Ask me how my day was, every day</Text>
+            <Text style={kit.switchLabel}>{tr("Ask me how my day was, every day", "Chiedimi ogni giorno com'è andata")}</Text>
             <Switch
               value={checkIn.enabled}
               onValueChange={(v) => void changeCheckIn(v, checkIn.hour)}
               trackColor={{ true: colors.accent, false: colors.border }}
-              accessibilityLabel="Daily how was your day check-in"
+              accessibilityLabel={tr("Ask me how my day was, every day", "Chiedimi ogni giorno com'è andata")}
             />
           </View>
           {checkIn.enabled && (
@@ -71,21 +74,21 @@ export default function JournalScreen() {
               ))}
             </View>
           )}
-          <Text style={kit.muted}>{checkInNote ?? "You can also say it in Talk: ask me how my day was at 8 pm."}</Text>
+          <Text style={kit.muted}>{checkInNote ?? tr("One quiet notification, at the time you pick.", "Una sola notifica silenziosa, all'ora che scegli.")}</Text>
         </Card>
 
-        <SectionTitle>{selected.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</SectionTitle>
-        {onDay.length === 0 && <Text style={kit.muted}>Nothing written this day.</Text>}
+        <SectionTitle>{longDay(selected)}</SectionTitle>
+        {onDay.length === 0 && <Text style={kit.muted}>{tr("Nothing written this day.", "Niente scritto in questo giorno.")}</Text>}
         <View style={{ gap: spacing.sm }}>
           {onDay.map((e) => {
             const m = moodFor(e.mood);
             return (
               <TouchableOpacity key={e.id} onPress={() => router.push({ pathname: "/journal/new", params: { id: e.id } })} accessibilityRole="button" style={styles.entry}>
-                <Text style={styles.emoji}>{m?.emoji ?? "📝"}</Text>
+                <Face mood={e.mood ?? "okay"} size={44} />
                 <View style={styles.flex}>
-                  <Text style={styles.title}>{e.title || m?.label || "Entry"}</Text>
+                  <Text style={styles.title}>{e.title || (m ? moodLabel(m.key) : tr("Entry", "Pagina"))}</Text>
                   {!!e.body && <Text style={kit.muted} numberOfLines={2}>{e.body}</Text>}
-                  <Text style={kit.muted}>{timeLabel(new Date(e.createdAt))}{e.tags.length ? ` · ${e.tags.join(", ")}` : ""}</Text>
+                  <Text style={kit.muted}>{timeLabel(new Date(e.createdAt))}{e.tags.length ? ` · ${e.tags.map(helpedLabel).join(", ")}` : ""}</Text>
                 </View>
               </TouchableOpacity>
             );
@@ -94,14 +97,14 @@ export default function JournalScreen() {
 
         {counts.length > 0 && (
           <>
-            <SectionTitle>This week</SectionTitle>
+            <SectionTitle>{tr("This week", "Questa settimana")}</SectionTitle>
             <Card style={{ gap: spacing.sm }}>
               <View style={kit.chips}>
                 {counts.map(({ mood, n }) => (
-                  <View key={mood.key} style={styles.count}><Text style={styles.countText}>{mood.emoji} {mood.label} ×{n}</Text></View>
+                  <View key={mood.key} style={styles.count}><Text style={styles.countText}>{moodLabel(mood.key)} ×{n}</Text></View>
                 ))}
               </View>
-              {tags.length > 0 && <Text style={kit.muted}>What helped: {tags.join(", ")}</Text>}
+              {tags.length > 0 && <Text style={kit.muted}>{tr("What helped", "Cosa ha aiutato")}: {tags.map(helpedLabel).join(", ")}</Text>}
             </Card>
           </>
         )}
@@ -114,7 +117,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   nav: { flexDirection: "row", justifyContent: "space-between" },
   entry: { flexDirection: "row", gap: spacing.md, alignItems: "center", backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderLight },
-  emoji: { fontSize: 30 },
   title: { ...typography.headline, color: colors.textPrimary },
   count: { paddingHorizontal: 12, minHeight: 34, justifyContent: "center", borderRadius: radii.full, backgroundColor: colors.accentMuted },
   countText: { ...typography.subheadline, color: colors.textPrimary, fontWeight: "600" },

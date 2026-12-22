@@ -12,6 +12,7 @@ import { createEventInCalendarAsync, isAvailableAsync } from "expo-calendar/lega
 import { useRouter } from "expo-router";
 import { GlassScreen, GlassSurface } from "../../components/GlassSurface";
 import { createEvent } from "../../lib/native/system-actions";
+import { tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 export default function NewAppointmentScreen() {
@@ -30,11 +31,11 @@ export default function NewAppointmentScreen() {
   const handleOpenEditor = async () => {
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setMessage("Add a short appointment title first.");
+      setMessage(tx("Add a short appointment title first."));
       return;
     }
     if (!proposedStart) {
-      setMessage("Preparing a suggested time. Please try again in a moment.");
+      setMessage(tx("Preparing a suggested time. Please try again in a moment."));
       return;
     }
     if (busy) return;
@@ -59,13 +60,13 @@ export default function NewAppointmentScreen() {
           location: location.trim().slice(0, 200),
         });
         setMessage(result.action === "saved"
-          ? "The event was saved to your device calendar."
-          : "The calendar editor closed. Check your calendar to see whether the event was saved.");
+          ? tx("The event was saved to your device calendar.")
+          : tx("The calendar editor closed. Check your calendar to see whether the event was saved."));
       } else {
-        setMessage("A device calendar editor isn’t available here. You can still add the appointment as a task.");
+        setMessage(tx("A device calendar editor isn’t available here. You can still add the appointment as a task."));
       }
     } catch {
-      setMessage("I couldn’t open the calendar editor. Your appointment details remain on this screen.");
+      setMessage(tx("I couldn’t open the calendar editor. Your appointment details remain on this screen."));
     } finally {
       setBusy(false);
     }
@@ -74,48 +75,48 @@ export default function NewAppointmentScreen() {
   return (
     <GlassScreen>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.eyebrow}>You choose what gets saved</Text>
-        <Text style={styles.heading}>Add an appointment</Text>
+        <Text style={styles.eyebrow}>{tx("You choose what gets saved")}</Text>
+        <Text style={styles.heading}>{tx("Add an appointment")}</Text>
         <Text style={styles.intro}>
-          Beginora prepares an event in your device calendar. The calendar account may sync events you save; this does not book with a clinic, therapist, or other provider.
+          {tx("Beginora prepares an event in your device calendar. The calendar account may sync events you save; this does not book with a clinic, therapist, or other provider.")}
         </Text>
         <GlassSurface style={styles.form}>
-          <Text style={styles.label}>Appointment</Text>
+          <Text style={styles.label}>{tx("Appointment")}</Text>
           <TextInput
             style={styles.input}
             value={title}
             onChangeText={setTitle}
-            placeholder="e.g. Dentist appointment"
+            placeholder={tx("e.g. Dentist appointment")}
             placeholderTextColor={colors.textMuted}
             maxLength={160}
-            accessibilityLabel="Appointment title"
+            accessibilityLabel={tx("Appointment title")}
           />
-          <Text style={styles.label}>Location (optional)</Text>
+          <Text style={styles.label}>{tx("Location (optional)")}</Text>
           <TextInput
             style={styles.input}
             value={location}
             onChangeText={setLocation}
-            placeholder="Address or provider name"
+            placeholder={tx("Address or provider name")}
             placeholderTextColor={colors.textMuted}
             maxLength={200}
-            accessibilityLabel="Appointment location"
+            accessibilityLabel={tx("Appointment location")}
           />
-          <Text style={styles.timeLabel}>Suggested time</Text>
-          <Text style={styles.timeValue}>{proposedStart ? proposedStart.toLocaleString() : "Preparing a suggested time…"}</Text>
-          <Text style={styles.helper}>The calendar editor opens next. Adjust the date and time there before choosing Save.</Text>
+          <Text style={styles.timeLabel}>{tx("Suggested time")}</Text>
+          <Text style={styles.timeValue}>{proposedStart ? proposedStart.toLocaleString() : tx("Preparing a suggested time…")}</Text>
+          <Text style={styles.helper}>{tx("The calendar editor opens next. Adjust the date and time there before choosing Save.")}</Text>
           {!!message && <Text style={styles.message} accessibilityRole="text">{message}</Text>}
           <TouchableOpacity
             style={[styles.primaryButton, busy && styles.disabled]}
             onPress={handleOpenEditor}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Open the device calendar event editor"
+            accessibilityLabel={tx("Open the device calendar event editor")}
           >
-            {busy ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.primaryText}>Continue to calendar</Text>}
+            {busy ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.primaryText}>{tx("Continue to calendar")}</Text>}
           </TouchableOpacity>
         </GlassSurface>
         <TouchableOpacity onPress={() => router.back()} style={styles.cancelButton} accessibilityRole="button">
-          <Text style={styles.cancelText}>Cancel</Text>
+          <Text style={styles.cancelText}>{tx("Cancel")}</Text>
         </TouchableOpacity>
       </ScrollView>
     </GlassScreen>

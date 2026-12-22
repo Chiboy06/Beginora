@@ -21,6 +21,7 @@ import { noteToSpeech } from "../../lib/study/speech";
 import { useReader } from "../../lib/study/use-reader";
 import type { Course, StudyNote } from "../../lib/study/types";
 import { colors, radii, spacing, typography } from "../../lib/theme";
+import { tx } from "../../lib/ui/tr";
 import { nowMs } from "../../lib/study/recurrence";
 
 const IMAGE_DIR = `${FileSystem.documentDirectory}study-images/`;
@@ -33,7 +34,9 @@ export default function NoteScreen() {
   const [editing, setEditing] = useState(!params.id);
   const [busy, setBusy] = useState<string | null>(null);
   // The body box is uncontrolled (fast typing); dictation remounts it with the new text.
-  const body = useRef("");
+  // What is on screen, including typing not saved yet.
+  const live = useRef<StudyNote | null>(null);
+  const dirty = useRef(false);
   const [bodyKey, setBodyKey] = useState(0);
   const [draft, setDraft] = useState("");
   const [, setTick] = useState(0);
@@ -52,7 +55,7 @@ export default function NoteScreen() {
         createdAt: nowMs(),
         updatedAt: nowMs(),
       };
-      body.current = n.body;
+      live.current = n;
       setDraft(n.body);
       setNote(n);
       setCourse(await getCourse(n.courseId));
@@ -63,7 +66,12 @@ export default function NoteScreen() {
   const lastSaved = useRef<StudyNote | null>(null);
   useEffect(
     () => () => {
-      if (lastSaved.current) void indexNote(lastSaved.current);
+      const n = live.current;
+      if (n && dirty.current && (n.title.trim() || n.body.trim())) {
+        // Leaving with the keyboard open fires no blur, so save here.
+        const last = { ...n, updatedAt: nowMs() };
+        void saveNote(last).then(() => indexNote(last)).catch(() => {});
+      } else if (lastSaved.current) void indexNote(lastSaved.current);
     },
     [],
   );
@@ -71,10 +79,17 @@ export default function NoteScreen() {
   const speech = useMemo(() => noteToSpeech(`${note?.title ?? ""}.\n${editing ? "" : note?.body ?? ""}`), [note, editing]);
   const reader = useReader(speech);
 
-  if (!note) return <GlassScreen><Text style={[kit.muted, kit.screenPad]}>Loading…</Text></GlassScreen>;
+  if (!note) return <GlassScreen><Text style={[kit.muted, kit.screenPad]}>{tx("Loading…")}</Text></GlassScreen>;
 
-  const current = (): StudyNote => ({ ...note, body: body.current, updatedAt: nowMs() });
-  const save = async (n = current()) => {
+  const edit = (patch: Partial<StudyNote>) => {
+    live.current = { ...(live.current ?? note), ...patch };
+    dirty.current = true;
+  };
+  const current = (): StudyNote => ({ ...(live.current ?? note), updatedAt: nowMs() });
+  const save = async (patch: Partial<StudyNote> = {}) => {
+    edit(patch);
+    dirty.current = false;
+    const n = current();
     setNote(n);
     await saveNote(n);
     lastSaved.current = n;
@@ -88,7 +103,7 @@ export default function NoteScreen() {
 
   const addImage = async (camera: boolean) => {
     const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return Alert.alert("Permission", camera ? "Camera access is off for Beginora." : "Photo access is off for Beginora.");
+    if (!perm.granted) return Alert.alert(tx("Permission"), camera ? tx("Camera access is off for Beginora.") : tx("Photo access is off for Beginora."));
     const pick = camera
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.7 })
       : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7 });
@@ -98,38 +113,40 @@ export default function NoteScreen() {
     const src = pick.assets[0].uri;
     const dest = `${IMAGE_DIR}${uuid()}${src.match(/\.\w+$/)?.[0] ?? ".jpg"}`;
     await FileSystem.copyAsync({ from: src, to: dest });
-    await save({ ...current(), images: [...note.images, { uri: dest, reading: null }] });
+    await save({ images: [...current().images, { uri: dest, reading: null }] });
   };
 
   const read = async (i: number) => {
-    setBusy("Reading the diagram. On the phone this can take a minute…");
+    setBusy(tx("Reading the diagram. On the phone this can take a minute…"));
     try {
       const n = current();
       const r = await readDiagram(n.images[i].uri, { course: course?.code ?? "", topic: n.topic, note: n.body });
-      await save({ ...n, images: n.images.map((img, j) => (j === i ? { ...img, reading: `${r.text}\n(read by the ${r.source} model)` } : img)) });
+      // The student may have kept typing: change only this picture.
+      const uri = n.images[i].uri;
+      await save({ images: current().images.map((img) => (img.uri === uri ? { ...img, reading: `${r.text}\n(read by the ${r.source} model)` } : img)) });
     } catch (e) {
-      Alert.alert("Diagram", e instanceof Error ? e.message : String(e));
+      Alert.alert(tx("Diagram"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
   };
 
   const removeImage = (i: number) =>
-    Alert.alert("Remove this diagram?", undefined, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(tx("Remove this diagram?"), undefined, [
+      { text: tx("Cancel"), style: "cancel" },
       {
-        text: "Remove",
+        text: tx("Remove"),
         style: "destructive",
         onPress: () => {
           void FileSystem.deleteAsync(note.images[i].uri, { idempotent: true });
-          void save({ ...current(), images: note.images.filter((_, j) => j !== i) });
+          void save({ images: current().images.filter((img) => img.uri !== note.images[i].uri) });
         },
       },
     ]);
 
   const makeQuestions = async () => {
     await save();
-    setBusy("Writing practice questions…");
+    setBusy(tx("Writing practice questions…"));
     try {
       const qs = await generateQuestions({ course: course?.code ?? "", topic: note.topic, notes: context() });
       for (const q of qs) {
@@ -137,7 +154,7 @@ export default function NoteScreen() {
       }
       router.push(`/study/practice?courseId=${note.courseId}`);
     } catch (e) {
-      Alert.alert("Questions", e instanceof Error ? e.message : String(e));
+      Alert.alert(tx("Questions"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -145,27 +162,28 @@ export default function NoteScreen() {
 
   const makeCards = async () => {
     await save();
-    setBusy("Making flashcards…");
+    setBusy(tx("Making flashcards…"));
     try {
       const cards = await generateCards({ course: course?.code ?? "", notes: context() });
       for (const c of cards) await saveCard(makeCard({ courseId: note.courseId, topic: note.topic, ...c }));
       router.push(`/study/cards?courseId=${note.courseId}`);
     } catch (e) {
-      Alert.alert("Flashcards", e instanceof Error ? e.message : String(e));
+      Alert.alert(tx("Flashcards"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
   };
 
   const remove = () =>
-    Alert.alert("Delete this note?", "Its diagrams go too.", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(tx("Delete this note?"), tx("Its diagrams go too."), [
+      { text: tx("Cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: tx("Delete"),
         style: "destructive",
         onPress: () => {
           for (const img of note.images) void FileSystem.deleteAsync(img.uri, { idempotent: true });
           lastSaved.current = null;
+          dirty.current = false;
           void deleteNote(note.id)
             .then(() => unindexNote(note.id, note.courseId))
             .then(() => router.back());
@@ -175,27 +193,31 @@ export default function NoteScreen() {
 
   return (
     <GlassScreen>
-      <Stack.Screen options={{ title: note.kind === "formula" ? "Formula sheet" : "Note" }} />
+      <Stack.Screen options={{ title: note.kind === "formula" ? tx("Formula sheet") : tx("Note") }} />
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
         <TextInput
           defaultValue={note.title}
-          onEndEditing={(e) => void save({ ...current(), title: e.nativeEvent.text.trim().slice(0, 120) })}
-          placeholder="Title"
+          onChangeText={(t) => edit({ title: t.trim().slice(0, 120) })}
+          onEndEditing={() => void save()}
+          placeholder={tx("Title")}
           placeholderTextColor={colors.textPlaceholder}
           style={[kit.input, styles.title]}
-          accessibilityLabel="Note title"
+          accessibilityLabel={tx("Note title")}
         />
         {course && course.topics.length > 0 && (
           <View style={kit.chips}>
             {course.topics.map((t) => (
-              <Chip key={t} label={t} selected={note.topic === t} onPress={() => void save({ ...current(), topic: note.topic === t ? null : t })} />
+              <Chip key={t} label={t} selected={note.topic === t} onPress={() => void save({ topic: note.topic === t ? null : t })} />
             ))}
           </View>
         )}
 
         <View style={kit.chips}>
-          <Chip label="Write" selected={editing} onPress={() => setEditing(true)} />
-          <Chip label="Read" selected={!editing} onPress={() => void save().then(() => setEditing(false))} />
+          <Chip label={tx("Write")} selected={editing} onPress={() => {
+              setDraft(current().body);
+              setEditing(true);
+            }} />
+          <Chip label={tx("Read")} selected={!editing} onPress={() => void save().then(() => setEditing(false))} />
         </View>
 
         {editing ? (
@@ -203,56 +225,57 @@ export default function NoteScreen() {
             <TextInput
               key={bodyKey}
               defaultValue={draft}
-              onChangeText={(t) => (body.current = t)}
+              onChangeText={(t) => edit({ body: t })}
               onEndEditing={() => void save()}
               placeholder={"Markdown, code and equations:\n# Heading\nThe area is $A = \\pi r^2$\n```python\nprint('hi')\n```"}
               placeholderTextColor={colors.textPlaceholder}
               style={[kit.input, styles.flex, styles.body]}
               multiline
               autoCapitalize="sentences"
-              accessibilityLabel="Note text"
+              accessibilityLabel={tx("Note text")}
             />
             <VoiceButton
               onTranscript={(t) => {
-                body.current = body.current ? `${body.current}${body.current.endsWith("\n") ? "" : " "}${t}` : t;
-                setDraft(body.current);
+                const was = current().body;
+                const body = was ? `${was}${was.endsWith("\n") ? "" : " "}${t}` : t;
+                setDraft(body);
                 setBodyKey((k) => k + 1);
-                void save();
+                void save({ body });
               }}
             />
           </View>
         ) : (
-          <Card>{note.body.trim() ? <MathNote body={note.body} /> : <Text style={kit.muted}>Nothing written yet.</Text>}</Card>
+          <Card>{note.body.trim() ? <MathNote body={note.body} /> : <Text style={kit.muted}>{tx("Nothing written yet.")}</Text>}</Card>
         )}
 
         {!editing && speech.length > 1 && (
           <Card style={{ gap: spacing.sm }}>
-            <Text style={kit.fieldLabel}>Listen</Text>
-            <Text style={kit.muted} numberOfLines={2}>{reader.playing ? speech[reader.index] : `${speech.length} sentences`}</Text>
+            <Text style={kit.fieldLabel}>{tx("Listen")}</Text>
+            <Text style={kit.muted} numberOfLines={2}>{reader.playing ? speech[reader.index] : tx("{0} sentences", speech.length)}</Text>
             <View style={styles.player}>
-              <PlayerButton icon="play-skip-back" label="Back one sentence" onPress={reader.back} />
-              <PlayerButton icon={reader.playing ? "pause" : "play"} label={reader.playing ? "Pause" : "Play"} onPress={reader.playing ? reader.pause : reader.play} big />
-              <PlayerButton icon="play-skip-forward" label="Forward one sentence" onPress={reader.forward} />
+              <PlayerButton icon="play-skip-back" label={tx("Back one sentence")} onPress={reader.back} />
+              <PlayerButton icon={reader.playing ? "pause" : "play"} label={reader.playing ? tx("Pause") : tx("Play")} onPress={reader.playing ? reader.pause : reader.play} big />
+              <PlayerButton icon="play-skip-forward" label={tx("Forward one sentence")} onPress={reader.forward} />
               <Chip label={`${reader.rate}×`} onPress={() => reader.setRate(reader.rate >= 1.5 ? 0.75 : reader.rate + 0.25)} />
             </View>
           </Card>
         )}
 
-        <SectionTitle>Diagrams</SectionTitle>
-        <Text style={kit.muted}>Add your own diagrams. The AI says what it sees and what looks wrong or missing.</Text>
+        <SectionTitle>{tx("Diagrams")}</SectionTitle>
+        <Text style={kit.muted}>{tx("Add your own diagrams. The AI says what it sees and what looks wrong or missing.")}</Text>
         {note.images.map((img, i) => (
           <Card key={img.uri} style={{ gap: spacing.sm }}>
-            <Image source={{ uri: img.uri }} style={styles.image} resizeMode="contain" accessibilityLabel={img.reading ? `Diagram: ${img.reading.slice(0, 120)}` : "Diagram"} />
+            <Image source={{ uri: img.uri }} style={styles.image} resizeMode="contain" accessibilityLabel={img.reading ? tx("Diagram: {0}", img.reading.slice(0, 120)) : tx("Diagram")} />
             {img.reading ? <Text style={styles.text}>{img.reading}</Text> : null}
             <View style={styles.row}>
-              <Button label={img.reading ? "Read again" : "Read with AI"} kind="secondary" icon="eye-outline" onPress={() => void read(i)} disabled={!!busy} style={styles.flex} />
-              <Button label="Remove" kind="danger" onPress={() => removeImage(i)} />
+              <Button label={img.reading ? tx("Read again") : tx("Read with AI")} kind="secondary" icon="eye-outline" onPress={() => void read(i)} disabled={!!busy} style={styles.flex} />
+              <Button label={tx("Remove")} kind="danger" onPress={() => removeImage(i)} />
             </View>
           </Card>
         ))}
         <View style={styles.row}>
-          <Button label="Photo" kind="secondary" icon="images-outline" onPress={() => void addImage(false)} style={styles.flex} />
-          <Button label="Camera" kind="secondary" icon="camera-outline" onPress={() => void addImage(true)} style={styles.flex} />
+          <Button label={tx("Photo")} kind="secondary" icon="images-outline" onPress={() => void addImage(false)} style={styles.flex} />
+          <Button label={tx("Camera")} kind="secondary" icon="camera-outline" onPress={() => void addImage(true)} style={styles.flex} />
         </View>
 
         {busy && (
@@ -262,14 +285,14 @@ export default function NoteScreen() {
           </View>
         )}
 
-        <SectionTitle>Learn it</SectionTitle>
-        <Button label="Talk me through it" icon="chatbubbles-outline" onPress={() => void save().then(() => router.push(`/study/tutor?noteId=${note.id}`))} disabled={!!busy} />
+        <SectionTitle>{tx("Learn it")}</SectionTitle>
+        <Button label={tx("Talk me through it")} icon="chatbubbles-outline" onPress={() => void save().then(() => router.push(`/study/tutor?noteId=${note.id}`))} disabled={!!busy} />
         <View style={styles.row}>
-          <Button label="Questions" kind="secondary" icon="help-circle-outline" onPress={() => void makeQuestions()} disabled={!!busy} style={styles.flex} />
-          <Button label="Flashcards" kind="secondary" icon="albums-outline" onPress={() => void makeCards()} disabled={!!busy} style={styles.flex} />
+          <Button label={tx("Questions")} kind="secondary" icon="help-circle-outline" onPress={() => void makeQuestions()} disabled={!!busy} style={styles.flex} />
+          <Button label={tx("Flashcards")} kind="secondary" icon="albums-outline" onPress={() => void makeCards()} disabled={!!busy} style={styles.flex} />
         </View>
-        <Button label="Save" kind="quiet" onPress={() => void save().then(() => setTick((t) => t + 1))} />
-        {params.id && <Button label="Delete note" kind="danger" icon="trash-outline" onPress={remove} />}
+        <Button label={tx("Save")} kind="quiet" onPress={() => void save().then(() => setTick((t) => t + 1))} />
+        {params.id && <Button label={tx("Delete note")} kind="danger" icon="trash-outline" onPress={remove} />}
       </ScrollView>
     </GlassScreen>
   );

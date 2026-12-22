@@ -27,7 +27,7 @@ test("consecutive replies to the same kind of message differ", () => {
 });
 
 test("crisis wording gets the reviewed safety reply", () => {
-  expect(smallTalkReply("I want to end my life", "Chi", 0)).toMatch(/reach out to someone you trust/);
+  expect(smallTalkReply("I want to end my life", "Chi", 0)).toMatch(/findahelpline/);
 });
 
 test.each([

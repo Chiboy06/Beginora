@@ -80,6 +80,13 @@ export function isDrift(summary: UsageSummary): boolean {
   return summary.switches >= DRIFT_SWITCHES || summary.distractingMinutes >= DRIFT_DISTRACTING_MINUTES;
 }
 
+// Minutes in feed and video apps between two times.
+export function feedMinutes(events: AppEvent[], from: number, to: number): number {
+  let ms = 0;
+  for (const s of sessions(events, to)) if (DISTRACTING_PACKAGES.has(s.packageName)) ms += Math.max(0, Math.min(s.end, to) - Math.max(s.start, from));
+  return Math.round(ms / 60_000);
+}
+
 // Friendly names for common apps; others show their package's last part.
 const APP_NAMES: Record<string, string> = {
   "com.zhiliaoapp.musically": "TikTok",

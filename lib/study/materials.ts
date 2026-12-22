@@ -5,10 +5,11 @@
 
 import { create } from "zustand";
 import { getDatabase, getCourseChunks, getDocuments, type DocumentRecord, type StoredChunk } from "../storage/database";
-import { importAndIndexDocument, indexPages, removeDocument, NOTE_MIME, type IndexProgress } from "../documents/document-manager";
+import { indexText, removeDocument, NOTE_MIME } from "../documents/document-manager";
+import { isReady, useImports } from "../documents/importer";
 import { embed, embedModelName, embedPrefixes, minScoreFor } from "../llm/embed-engine";
 import { usableChunks } from "../orchestrator/document-retriever";
-import { topKByCosine } from "../documents/similarity";
+import { topKByCosine, topKByWords } from "../documents/similarity";
 import type { Cite, StudyNote } from "./types";
 
 // A long AI job (summaries) running for Study. Other AI buttons show it rather
@@ -23,15 +24,8 @@ export async function getMaterials(courseId: string): Promise<DocumentRecord[]> 
   return (await getDocuments()).filter((d) => d.courseId === courseId && d.mime !== NOTE_MIME);
 }
 
-export async function addMaterial(
-  courseId: string,
-  file: { uri: string; name: string; mimeType: string | null; size: number },
-  onProgress?: (p: IndexProgress) => void,
-): Promise<DocumentRecord> {
-  const doc = await importAndIndexDocument(file.uri, file.name, file.mimeType, file.size, onProgress, { courseId, keepFile: true });
-  forget(courseId);
-  return doc;
-}
+// Files that chat, cards, quizzes and summaries can use now.
+export const getReadyMaterials = async (courseId: string) => (await getMaterials(courseId)).filter(isReady);
 
 export async function removeMaterial(doc: DocumentRecord): Promise<void> {
   await removeDocument(doc.id);
@@ -43,22 +37,16 @@ export async function removeMaterial(doc: DocumentRecord): Promise<void> {
 const noteDocId = (noteId: string) => `note:${noteId}`;
 
 // Indexes a note for course search. Called when the student leaves the editor,
-// not on every keystroke. Without an embedding model it does nothing.
+// not on every keystroke.
 export async function indexNote(note: StudyNote): Promise<void> {
   const text = [note.title, note.body, ...note.images.map((i) => i.reading ?? "")].filter((t) => t.trim()).join("\n\n");
   if (!text.trim()) return;
   try {
-    await indexPages([text], {
-      id: noteDocId(note.id),
-      filename: note.title || "Untitled note",
-      mime: NOTE_MIME,
-      sizeBytes: text.length,
-      courseId: note.courseId,
-      fileUri: null,
-    });
+    await indexText(text, { id: noteDocId(note.id), filename: note.title || "Untitled note", mime: NOTE_MIME, courseId: note.courseId });
     forget(note.courseId);
-  } catch {
-    // No embedding model yet: the note is still saved, just not searchable.
+  } catch (e) {
+    // The note itself is saved; it is only missing from search.
+    console.warn("Note not indexed:", e);
   }
 }
 
@@ -70,6 +58,8 @@ export async function unindexNote(noteId: string, courseId: string): Promise<voi
 // Each course's chunk vectors stay in memory after the first search.
 const cache = new Map<string, StoredChunk[]>();
 const forget = (courseId: string) => cache.delete(courseId);
+// Files finish reading and indexing in the background.
+useImports.subscribe((s, was) => s.version !== was.version && cache.clear());
 
 export interface Hit {
   text: string;
@@ -77,27 +67,31 @@ export interface Hit {
   score: number;
 }
 
-// The course's passages closest to the query, from its files and notes only.
-// Null when no embedding model is installed.
-export async function searchCourse(courseId: string, query: string, k = 4): Promise<Hit[] | null> {
-  let model: string;
-  try {
-    model = await embedModelName();
-  } catch {
-    return null;
-  }
+// The course's passages closest to the query, from its files and notes only: by
+// meaning when a search model has indexed them, by words otherwise.
+export async function searchCourse(courseId: string, query: string, k = 4): Promise<Hit[]> {
   if (!cache.has(courseId)) cache.set(courseId, await getCourseChunks(courseId));
   const chunks = cache.get(courseId)!;
   if (!chunks.length) return [];
-  const [q] = await embed([embedPrefixes(model).query + query]);
+  const found = (await searchByMeaning(query, chunks, k)) ?? topKByWords(query, chunks, k);
   const names = new Map((await getDocuments()).map((d) => [d.id, d.filename]));
-  return topKByCosine(q, usableChunks(chunks, model, q.length), k)
-    .filter((r) => r.score >= minScoreFor(model))
-    .map((r) => ({
-      text: r.chunk.text,
-      score: r.score,
-      cite: { documentId: r.chunk.documentId, filename: names.get(r.chunk.documentId) ?? "?", page: r.chunk.page },
-    }));
+  return found.map((r) => ({
+    text: r.chunk.text,
+    score: r.score,
+    cite: { documentId: r.chunk.documentId, filename: names.get(r.chunk.documentId) ?? "?", page: r.chunk.page },
+  }));
+}
+
+// Null when no search model is installed, or it has not indexed every passage.
+async function searchByMeaning(query: string, chunks: StoredChunk[], k: number) {
+  try {
+    const model = await embedModelName();
+    const [q] = await embed([embedPrefixes(model).query + query]);
+    const usable = usableChunks(chunks, model, q.length);
+    return usable.length < chunks.length ? null : topKByCosine(q, usable, k).filter((r) => r.score >= minScoreFor(model));
+  } catch {
+    return null;
+  }
 }
 
 // "Lecture 3.pptx, slide 12" / "Week 2.pdf, p. 4" / "My note".

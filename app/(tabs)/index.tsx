@@ -1,27 +1,28 @@
-// Today: what matters now. One greeting, the next thing, one first step, up to
-// three tasks and one way to capture something. Nothing urgent shows as calm.
+// Today: the one next step as stepping stones, one button to start it, and how
+// you feel. Everything else on the screen is quieter and further down.
 
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTabBarSpace } from "../../lib/ui/tab-bar";
 import { GlassScreen } from "../../components/GlassSurface";
-import { Button, Card, MoodPicker, SectionTitle, kit } from "../../components/Kit";
+import { Button, Card, Hero, MoodPicker, RoundButton, Row, SectionTitle, TopBar, kit } from "../../components/Kit";
+import { Face, StonePath } from "../../components/Water";
 import { useTaskStore } from "../../lib/store/task-store";
 import { prefs } from "../../lib/store/prefs";
 import { listReminders, cancelLocalReminder } from "../../lib/native/reminders";
+import { makeSmaller } from "../../lib/planner/smaller";
 import { getJournalEntries, type JournalEntry } from "../../lib/storage/database";
 import { dayLabel, daysBetween, doneToday, sameDay, startOfDay, timeLabel } from "../../lib/planner/schedule";
-import { moodFor } from "../../lib/planner/moods";
-import { colors, radii, spacing, typography } from "../../lib/theme";
+import { stepsOf } from "../../lib/planner/pond";
+import { moodLabel } from "../../lib/planner/moods";
+import { GUIDE, guideDone, type GuideId } from "../../lib/ui/guide";
+import { longDay, tr } from "../../lib/ui/tr";
+import { colors, spacing } from "../../lib/theme";
 
 const AWAY_DAYS = 3;
-
-function greeting(hour: number): string {
-  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-}
 
 export default function TodayScreen() {
   const router = useRouter();
@@ -33,6 +34,8 @@ export default function TodayScreen() {
   const [now, setNow] = useState(new Date());
   const [reminders, setReminders] = useState(() => listReminders().upcoming);
   const [todayMood, setTodayMood] = useState<JournalEntry | null>(null);
+  const [setUp, setSetUp] = useState<GuideId[] | null>(null);
+  const [shrinking, setShrinking] = useState(false);
   // Read once per launch, before it is updated below.
   const [awayDays] = useState(() => (prefs.lastOpenedAt ? daysBetween(prefs.lastOpenedAt, Date.now()) : 0));
   const [welcomeDismissed, setWelcomeDismissed] = useState(false);
@@ -46,213 +49,167 @@ export default function TodayScreen() {
       setNow(new Date());
       void loadTasks();
       setReminders(listReminders().upcoming);
+      if (!prefs.guideHidden) void guideDone().then(setSetUp).catch(() => {});
       getJournalEntries(startOfDay(new Date()).getTime())
         .then((entries) => setTodayMood(entries.find((e) => e.mood) ?? null))
         .catch(() => setTodayMood(null));
     }, [loadTasks]),
   );
 
-  const open = tasks.filter((t) => t.status !== "done");
-  const dueToday = open.filter((t) => t.dueAt !== null && sameDay(new Date(t.dueAt), now)).sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
-  const later = open.filter((t) => !dueToday.includes(t));
-  const shown = [...dueToday, ...later].slice(0, 3);
-  const nextTask = open.filter((t) => t.dueAt !== null && t.dueAt > now.getTime()).sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0))[0];
-  const nextReminder = reminders[0];
-  const upNext = nextReminder && (!nextTask || nextReminder.at < (nextTask.dueAt ?? Infinity))
-    ? { kind: "reminder" as const, title: nextReminder.text, at: nextReminder.at, id: nextReminder.id }
-    : nextTask ? { kind: "task" as const, title: nextTask.title, at: nextTask.dueAt ?? 0, id: nextTask.id } : null;
-  const firstStep = open.find((t) => t.status === "active" && t.firstAction) ?? open.find((t) => t.firstAction);
+  // A repeating task that already moved to a later day waits for that day.
+  const open = tasks.filter((t) => t.status !== "done" && !(t.dueAt !== null && t.dueAt > now.getTime() && !sameDay(new Date(t.dueAt), now) && (t.repeat ?? "never") !== "never"));
+  const due = (at: number | null) => (at === null ? Infinity : at);
+  const isToday = (at: number | null) => at !== null && at < startOfDay(now).getTime() + 86_400_000;
+  // Already started first, then today's by time, then the rest.
+  const ordered = [...open].sort((a, b) =>
+    Number(b.status === "active") - Number(a.status === "active") || Number(isToday(b.dueAt)) - Number(isToday(a.dueAt)) || due(a.dueAt) - due(b.dueAt) || Number(!!b.firstAction) - Number(!!a.firstAction));
+  const next = ordered[0];
+  const steps = next ? stepsOf(next) : { all: [], at: 0 };
+  const rest = ordered.slice(1, 4);
+  const soon = reminders.filter((r) => sameDay(new Date(r.at), now)).slice(0, 2);
   const done = doneToday(tasks, now);
-  const name = prefs.userName;
-  const minutesAway = upNext ? Math.round((upNext.at - now.getTime()) / 60_000) : 0;
+
+  const shrink = async () => {
+    if (!next?.firstAction || shrinking) return;
+    setShrinking(true);
+    try {
+      if (!(await makeSmaller(next))) Alert.alert(tr("It is already small", "È già piccolo"), tr("Try just the first ten seconds of it.", "Prova solo i primi dieci secondi."));
+    } catch {
+      Alert.alert(tr("That didn't work", "Non ha funzionato"), tr("Your step is unchanged. Please try again.", "Il tuo passo non è cambiato. Riprova."));
+    } finally {
+      setShrinking(false);
+    }
+  };
 
   return (
     <GlassScreen>
-      <ScrollView contentContainerStyle={[kit.screenPad, { paddingTop: insets.top + spacing.lg, paddingBottom: barSpace + 90 }]}>
-        <Text style={kit.h1} accessibilityRole="header">{greeting(now.getHours())}{name ? `, ${name}` : ""}</Text>
-        <Text style={kit.sub}>{now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}. One step at a time.</Text>
+      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.lg, paddingTop: insets.top + spacing.md, paddingBottom: barSpace + spacing.xxl }]}>
+        <TopBar
+          title={longDay(now)}
+          right={
+            <RoundButton label={tr("You: pond, journal and settings", "Tu: stagno, diario e impostazioni")} onPress={() => router.push("/you")}>
+              <Face mood={todayMood?.mood ?? "good"} size={36} />
+            </RoundButton>
+          }
+        />
+
+        <Text style={kit.h1} accessibilityRole="header">
+          {next ? tr("One stone at a time", "Un sasso alla volta") : done > 0 ? tr("The water is still", "L'acqua è calma") : tr("What have you been putting off?", "Cosa stai rimandando?")}
+        </Text>
 
         {awayDays >= AWAY_DAYS && !welcomeDismissed && (
-          <Card style={styles.welcome}>
-            <Text style={styles.cardTitle}>Welcome back.</Text>
-            <Text style={styles.cardBody}>Your tasks are still here. Nothing is overdue in a bad way; let's just see what matters today.</Text>
+          <Card style={{ gap: spacing.sm }}>
+            <Text style={kit.rowTitle}>{tr("Welcome back.", "Eccoti di nuovo.")}</Text>
+            <Text style={kit.muted}>{tr("Your tasks and your pond are as you left them. Nothing was lost.", "Le tue attività e il tuo stagno sono come li hai lasciati. Non hai perso nulla.")}</Text>
             <View style={styles.row}>
-              <Button label="Reset my day" kind="secondary" onPress={() => router.push("/reset")} style={styles.flex} />
-              <Button label="Got it" kind="quiet" onPress={() => setWelcomeDismissed(true)} />
+              <Button label={tr("Reset my day", "Riparti da oggi")} kind="secondary" onPress={() => router.push("/reset")} style={styles.flex} />
+              <Button label={tr("Got it", "Ok")} kind="quiet" onPress={() => setWelcomeDismissed(true)} />
             </View>
           </Card>
         )}
 
-        <SectionTitle>Up next</SectionTitle>
-        {upNext ? (
-          <Card>
-            <Text style={styles.eyebrow}>{dayLabel(new Date(upNext.at), now)} · {timeLabel(new Date(upNext.at))}{minutesAway > 0 && minutesAway < 120 ? ` · in ${minutesAway} min` : ""}</Text>
-            <Text style={styles.cardTitle}>{upNext.title}</Text>
-            <View style={styles.row}>
-              {upNext.kind === "task" ? (
-                <Button label="View" kind="secondary" icon="open-outline" onPress={() => router.push(`/task/${upNext.id}`)} style={styles.flex} />
-              ) : (
-                <Button
-                  label="Cancel reminder"
-                  kind="secondary"
-                  onPress={async () => {
-                    await cancelLocalReminder(upNext.id);
-                    setReminders(listReminders().upcoming);
-                  }}
-                  style={styles.flex}
-                />
-              )}
-            </View>
-          </Card>
-        ) : (
-          <Card>
-            <Text style={styles.cardTitle}>Nothing urgent right now.</Text>
-            <Text style={styles.cardBody}>You have some breathing room.</Text>
-          </Card>
-        )}
-
-        {firstStep && (
+        {next ? (
           <>
-            <SectionTitle>Your first step</SectionTitle>
-            <Card style={styles.firstStep}>
-              <Text style={styles.eyebrow}>{firstStep.title}</Text>
-              <Text style={styles.stepText}>{firstStep.firstAction}</Text>
-              <Button
-                label="Start 10 minutes"
-                icon="play"
-                onPress={() => router.push({ pathname: "/task/focus", params: { id: firstStep.id, minutes: "10" } })}
+            {steps.all.length > 0 && (
+              <StonePath
+                done={steps.at}
+                total={steps.all.length}
+                nowLabel={tr("Now", "Ora")}
+                label={tr(`Step ${steps.at + 1} of ${steps.all.length}. ${steps.at} done.`, `Passo ${steps.at + 1} di ${steps.all.length}. ${steps.at} fatti.`)}
               />
-            </Card>
+            )}
+            <Hero style={{ paddingBottom: 10 }}>
+              <Text style={kit.heroEyebrow}>
+                {next.title}{steps.all.length > 1 ? tr(`, step ${steps.at + 1} of ${steps.all.length}`, `, passo ${steps.at + 1} di ${steps.all.length}`) : ""}
+                {next.dueAt !== null && isToday(next.dueAt) && next.dueAt > now.getTime() ? ` · ${timeLabel(new Date(next.dueAt))}` : ""}
+              </Text>
+              <Text style={kit.heroTitle}>{next.firstAction ?? next.title}</Text>
+              {next.firstAction ? (
+                <>
+                  <Button label={tr("Start 10 minutes", "Inizia 10 minuti")} kind="sun" onPress={() => router.push({ pathname: "/task/focus", params: { id: next.id, minutes: "10" } })} />
+                  <Button label={shrinking ? tr("Finding a smaller step…", "Cerco un passo più piccolo…") : tr("Make it smaller", "Rendilo più piccolo")} kind="quiet" light onPress={() => void shrink()} disabled={shrinking} />
+                </>
+              ) : (
+                <Button label={tr("Find my first step", "Trova il primo passo")} kind="sun" onPress={() => router.push(`/task/${next.id}`)} style={{ marginBottom: spacing.md }} />
+              )}
+            </Hero>
           </>
+        ) : (
+          <Hero>
+            <Text style={kit.heroTitle}>{done > 0 ? tr("Nothing is waiting. Rest, or add one more thing.", "Non c'è nulla in attesa. Riposa, o aggiungi una cosa.") : tr("Say it in your own words. You get one small step back.", "Dillo a parole tue. Ricevi un piccolo passo.")}</Text>
+            <Button label={tr("Add something", "Aggiungi qualcosa")} kind="sun" icon="add" onPress={() => router.push("/quick")} />
+          </Hero>
         )}
 
-        <SectionTitle action={{ label: "See all", onPress: () => router.push("/tasks") }}>Today</SectionTitle>
-        {shown.length === 0 ? (
-          <Card><Text style={styles.cardBody}>No tasks yet. Tap Capture to add one.</Text></Card>
-        ) : (
-          <View style={{ gap: spacing.sm }}>
-            {shown.map((t) => (
-              <TouchableOpacity key={t.id} onPress={() => router.push(`/task/${t.id}`)} accessibilityRole="button" style={styles.taskRow}>
-                <TouchableOpacity
-                  onPress={() => setStatus(t.id, "done")}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: false }}
-                  accessibilityLabel={`Mark ${t.title} as done`}
-                  style={styles.check}
-                >
-                  <Ionicons name="ellipse-outline" size={26} color={colors.accent} />
-                </TouchableOpacity>
-                <View style={styles.flex}>
-                  <Text style={styles.taskTitle} numberOfLines={2}>{t.title}</Text>
-                  {t.dueAt !== null && <Text style={kit.muted}>{dayLabel(new Date(t.dueAt), now)} · {timeLabel(new Date(t.dueAt))}</Text>}
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        {setUp && setUp.length < GUIDE.length && (
+          <Row
+            icon="checkbox-outline"
+            title={tr("Finish setting up", "Completa la configurazione")}
+            sub={`${tr(`${setUp.length} of ${GUIDE.length}`, `${setUp.length} di ${GUIDE.length}`)} · ${GUIDE.find((g) => !setUp.includes(g.id))!.title()}`}
+            onPress={() => router.push("/guide")}
+            right={
+              <TouchableOpacity onPress={() => { prefs.guideHidden = true; setSetUp(null); }} accessibilityRole="button" accessibilityLabel={tr("Hide. It stays in Settings.", "Nascondi. Resta nelle Impostazioni.")} style={kit.iconBtn}>
+                <Ionicons name="close" size={22} color={colors.textMuted} />
               </TouchableOpacity>
-            ))}
-          </View>
-        )}
-        {done > 0 && <Text style={styles.progress}>You've done {done} {done === 1 ? "thing" : "things"} today. Every small step counts.</Text>}
-
-        <SectionTitle action={{ label: "Journal", onPress: () => router.push("/journal") }}>How is your day?</SectionTitle>
-        {todayMood ? (
-          <Card>
-            <Text style={styles.cardTitle}>{moodFor(todayMood.mood)?.emoji} {moodFor(todayMood.mood)?.label}</Text>
-            <Text style={styles.cardBody}>{todayMood.title || todayMood.body || "Saved for today."}</Text>
-          </Card>
-        ) : (
-          <MoodPicker
-            value={null}
-            keys={["great", "good", "okay", "tired", "stressed"]}
-            onChange={(mood) => router.push({ pathname: "/journal/new", params: { mood } })}
+            }
           />
         )}
 
-        <SectionTitle>Tools</SectionTitle>
-        <View style={styles.tools}>
-          {[
-            { label: "Plan my week", icon: "calendar-outline" as const, to: "/weekly-plan" },
-            { label: "My goals", icon: "flag-outline" as const, to: "/goals" },
-            { label: "Routines", icon: "repeat" as const, to: "/routines" },
-            { label: "Focus", icon: "timer-outline" as const, to: "/task/focus" },
-            { label: "Talk", icon: "chatbubble-ellipses-outline" as const, to: "/talk" },
-            { label: "Reset my day", icon: "leaf-outline" as const, to: "/reset" },
-          ].map((tool) => (
-            <TouchableOpacity key={tool.label} onPress={() => router.push(tool.to as never)} accessibilityRole="button" style={styles.tool}>
-              <Ionicons name={tool.icon} size={24} color={colors.accent} />
-              <Text style={styles.toolText}>{tool.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </ScrollView>
+        {todayMood ? (
+          <Row left={<Face mood={todayMood.mood ?? "okay"} size={40} />} title={moodLabel(todayMood.mood ?? "okay")} sub={todayMood.title ?? tr("Saved for today", "Salvato per oggi")} onPress={() => router.push({ pathname: "/journal/new", params: { id: todayMood.id } })} />
+        ) : (
+          <Card style={styles.mood}>
+            <Text style={styles.moodTitle}>{tr("How are you right now?", "Come stai adesso?")}</Text>
+            <MoodPicker value={null} keys={["great", "good", "okay", "tired", "stressed"]} onChange={(mood) => router.push({ pathname: "/journal/new", params: { mood } })} />
+          </Card>
+        )}
 
-      <TouchableOpacity
-        onPress={() => router.push("/capture")}
-        accessibilityRole="button"
-        accessibilityLabel="Capture something to remember"
-        style={[styles.capture, { bottom: barSpace + spacing.md }]}
-        activeOpacity={0.85}
-      >
-        <Ionicons name="add" size={24} color={colors.onAccent} />
-        <Text style={styles.captureText}>Capture</Text>
-      </TouchableOpacity>
+        {(rest.length > 0 || soon.length > 0) && (
+          <View style={{ gap: spacing.sm }}>
+            <SectionTitle action={{ label: tr("See all", "Vedi tutto"), onPress: () => router.push("/tasks") }}>{tr("After that", "Dopo")}</SectionTitle>
+            {soon.map((r) => (
+              <Row
+                key={r.id}
+                icon="notifications-outline"
+                title={r.text}
+                sub={timeLabel(new Date(r.at))}
+                right={
+                  <TouchableOpacity
+                    onPress={async () => { await cancelLocalReminder(r.id); setReminders(listReminders().upcoming); }}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr(`Cancel reminder ${r.text}`, `Annulla promemoria ${r.text}`)}
+                    style={kit.iconBtn}
+                  >
+                    <Ionicons name="close" size={22} color={colors.textMuted} />
+                  </TouchableOpacity>
+                }
+              />
+            ))}
+            {rest.map((t) => (
+              <Row
+                key={t.id}
+                title={t.title}
+                sub={t.dueAt !== null ? `${dayLabel(new Date(t.dueAt), now)} · ${timeLabel(new Date(t.dueAt))}` : undefined}
+                onPress={() => router.push(`/task/${t.id}`)}
+                left={
+                  <TouchableOpacity onPress={() => void setStatus(t.id, "done").catch(() => {})} accessibilityRole="checkbox" accessibilityState={{ checked: false }} accessibilityLabel={tr(`Mark ${t.title} as done`, `Segna ${t.title} come fatto`)} style={[kit.iconBtn, { marginLeft: -8 }]}>
+                    <Ionicons name="ellipse-outline" size={26} color={colors.accent} />
+                  </TouchableOpacity>
+                }
+              />
+            ))}
+          </View>
+        )}
+        {done > 0 && <Text style={styles.done}>{done === 1 ? tr("1 thing finished today.", "1 cosa finita oggi.") : tr(`${done} things finished today.`, `${done} cose finite oggi.`)}</Text>}
+      </ScrollView>
     </GlassScreen>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  row: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.md, alignItems: "center" },
-  welcome: { marginTop: spacing.lg, backgroundColor: colors.accentMuted, borderColor: colors.accentSoft },
-  eyebrow: { ...typography.footnote, color: colors.accent, fontWeight: "700", marginBottom: 4 },
-  cardTitle: { ...typography.title3, color: colors.textPrimary },
-  cardBody: { ...typography.callout, color: colors.textSecondary, marginTop: 4 },
-  firstStep: { gap: spacing.md },
-  stepText: { ...typography.title3, color: colors.textPrimary, lineHeight: 27 },
-  taskRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    paddingHorizontal: spacing.md,
-    minHeight: 60,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderLight,
-  },
-  check: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  taskTitle: { ...typography.body, color: colors.textPrimary, fontWeight: "600" },
-  progress: { ...typography.subheadline, color: colors.success, marginTop: spacing.md, fontWeight: "600" },
-  tools: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  tool: {
-    flexGrow: 1,
-    width: "45%",
-    minHeight: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderLight,
-  },
-  toolText: { ...typography.callout, color: colors.textPrimary, fontWeight: "600" },
-  capture: {
-    position: "absolute",
-    right: spacing.xl,
-    bottom: spacing.xl,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    backgroundColor: colors.accent,
-    borderRadius: radii.full,
-    paddingHorizontal: spacing.xl,
-    minHeight: 56,
-    elevation: 6,
-    shadowColor: "#000",
-    shadowOpacity: 0.18,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-  },
-  captureText: { ...typography.headline, color: colors.onAccent },
+  row: { flexDirection: "row", gap: spacing.sm, alignItems: "center" },
+  mood: { paddingHorizontal: 14, paddingVertical: 14, gap: spacing.sm },
+  moodTitle: { ...kit.rowTitle, fontSize: 15 },
+  done: { ...kit.muted, color: colors.success, textAlign: "center", fontWeight: "600" },
 });

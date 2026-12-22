@@ -1,10 +1,9 @@
 /**
- * Beginora Design System — Apple HIG aligned
+ * Beginora design system: stepping stones across still water.
  *
- * Principles: Clarity · Deference · Depth
- * Palette: Calm sage + warm stone. No red urgency signals.
- * Typography: SF-style scale with proper optical sizing.
- * Touch targets: minimum 44pt per HIG.
+ * The one yellow stone is always the next step. Glass is only for controls
+ * that float; cards are opaque. No red urgency signals.
+ * Touch targets: 48dp or more.
  */
 
 import { Appearance as RNAppearance } from "react-native";
@@ -12,77 +11,83 @@ import { storage } from "./store/prefs";
 
 const light = {
   // ── Backgrounds ──────────────────────────────────
-  bg:              "#F2F2F7",   // iOS systemGroupedBackground
+  bg:              "#E6F0EA",
   // Backdrop gradient, sage mist to warm stone; muted and accent text stay >= 4.66:1 on both.
-  gradientTop:     "#EEF3EF",
-  gradientBottom:  "#F6F2EA",
-  surface:         "#FFFFFF",   // iOS secondarySystemGroupedBackground
-  surfaceMuted:    "#F2F2F7",
-  surfaceHover:    "#E5E5EA",   // iOS tertiarySystemFill
+  gradientTop:     "#FCEBD2",
+  gradientBottom:  "#BFDEDA",
+  surface:         "#FFFFFF",
+  surfaceMuted:    "#EAF3F0",
+  surfaceHover:    "#DCEAE5",
 
   // ── User messages ───────────────────────────────
-  userBubble:      "#467565",   // Calm sage; white text 5.3:1
-  userBubbleLight: "#6A9A8A",
+  userBubble:      "#1F5E50",
+  userBubbleLight: "#2C7866",
   userText:        "#FFFFFF",
 
   // ── Assistant messages ──────────────────────────
   assistantBubble: "#FFFFFF",
-  assistantText:   "#1C1C1E",   // iOS label
+  assistantText:   "#12302B",
 
   // ── Accent (sage) ───────────────────────────────
-  accent:          "#467565",   // 5.3:1 on surface, 4.7:1 on bg, 4.6:1 on accentMuted
-  accentSoft:      "#C8D8D0",
-  accentMuted:     "#EAF0ED",
+  accent:          "#1F5E50",
+  accentSoft:      "#B9D8CD",
+  accentMuted:     "#DFF0EA",
 
   // ── Semantic ────────────────────────────────────
-  success:         "#1F7A35",   // used as text: 5.4:1 (systemGreen #34C759 was 2.2:1)
-  successBg:       "rgba(52,199,89,0.10)",
-  error:           "#8B5E52",   // Warm brown — not alarming
-  errorBg:         "rgba(139,94,82,0.10)",
-  warning:         "#7D6428",   // 5.6:1 (was 2.7:1)
-  warningBg:       "rgba(184,154,90,0.10)",
-  info:            "#5A8FAA",
+  success:         "#1A6130",
+  successBg:       "rgba(26,97,48,0.10)",
+  error:           "#8A3F2B",
+  errorBg:         "rgba(138,63,43,0.10)",
+  warning:         "#6B5110",
+  warningBg:       "rgba(242,179,61,0.18)",
+  info:            "#2B6480",
 
   // ── Text ────────────────────────────────────────
-  textPrimary:     "#1C1C1E",   // iOS label
-  textSecondary:   "#3C3C43",   // iOS secondaryLabel (60% opacity equivalent)
-  textMuted:       "#6C6C70",   // 5.2:1 on surface, 4.7:1 on bg (#8E8E93 was 3.3:1)
-  textPlaceholder: "#737378",   // 4.7:1 (was 1.7:1)
+  textPrimary:     "#12302B",
+  textSecondary:   "#33504A",
+  textMuted:       "#3D564F",
+  textPlaceholder: "#536C65",
 
   // ── Borders & Separators ────────────────────────
-  border:          "#C6C6C8",   // iOS separator
-  borderLight:     "#E5E5EA",   // iOS opaqueSeparator
-  divider:         "rgba(60,60,67,0.12)",
+  border:          "#AFC9C2",
+  borderLight:     "#DCEAE5",
+  divider:         "rgba(18,48,43,0.10)",
 
   // ── Misc ────────────────────────────────────────
-  disabled:        "#C7C7CC",
+  disabled:        "#B4C6C0",
   overlay:         "rgba(0,0,0,0.4)",
   // Text and icons on accent-coloured buttons and bubbles.
   onAccent:        "#FFFFFF",
   // Translucent fills for glass cards and form fields.
-  glass:           "rgba(255,255,255,0.58)",
-  glassStrong:     "rgba(255,255,255,0.78)",
-  glassBorder:     "rgba(255,255,255,0.88)",
-  field:           "rgba(255,255,255,0.82)",
+  glass:           "rgba(255,255,255,0.62)",
+  glassStrong:     "rgba(255,255,255,0.86)",
+  glassBorder:     "rgba(255,255,255,0.95)",
+  field:           "#FFFFFF",
+  // ── Water and stones ────────────────────────────
+  sun:             "#F2B33D",
+  onSun:           "#2B1D00",
+  stone:           "#9FBDB5",
+  track:           "#D3E5DF",
+  ring:            "rgba(255,255,255,0.55)",
 };
 
 // Dark palette: charcoal-green surfaces (never pure black) and a lighter sage
 // accent with dark text on it. Text pairs are 4.5:1 or better.
 const dark: typeof light = {
-  bg:              "#121614",
-  gradientTop:     "#141A17",
-  gradientBottom:  "#191814",
-  surface:         "#1E2421",
-  surfaceMuted:    "#252C28",
-  surfaceHover:    "#2E3632",
-  userBubble:      "#82B8A5",
-  userBubbleLight: "#6A9A8A",
-  userText:        "#0E1412",
-  assistantBubble: "#1E2421",
-  assistantText:   "#ECEFEC",
-  accent:          "#82B8A5",
-  accentSoft:      "#3C5249",
-  accentMuted:     "#22302A",
+  bg:              "#122925",
+  gradientTop:     "#2A2A22",
+  gradientBottom:  "#0A1718",
+  surface:         "#1C332E",
+  surfaceMuted:    "#233E38",
+  surfaceHover:    "#2A4841",
+  userBubble:      "#8FD0BD",
+  userBubbleLight: "#7CC2AE",
+  userText:        "#0B211C",
+  assistantBubble: "#1C332E",
+  assistantText:   "#EAF3F0",
+  accent:          "#8FD0BD",
+  accentSoft:      "#3B6358",
+  accentMuted:     "#23443D",
   success:         "#6CC58A",
   successBg:       "rgba(108,197,138,0.14)",
   error:           "#E0A08F",
@@ -90,20 +95,25 @@ const dark: typeof light = {
   warning:         "#E3C77C",
   warningBg:       "rgba(227,199,124,0.14)",
   info:            "#8DBFD6",
-  textPrimary:     "#ECEFEC",
-  textSecondary:   "#C6CEC9",
-  textMuted:       "#A3ADA7",
-  textPlaceholder: "#8E9893",
-  border:          "#3A433E",
-  borderLight:     "#2E3632",
-  divider:         "rgba(236,239,236,0.12)",
-  disabled:        "#4A524E",
+  textPrimary:     "#EAF3F0",
+  textSecondary:   "#C9DAD5",
+  textMuted:       "#A9C0B9",
+  textPlaceholder: "#93ABA4",
+  border:          "#456860",
+  borderLight:     "#26433D",
+  divider:         "rgba(234,243,240,0.12)",
+  disabled:        "#456860",
   overlay:         "rgba(0,0,0,0.6)",
-  onAccent:        "#0E1412",
-  glass:           "rgba(30,36,33,0.72)",
-  glassStrong:     "rgba(30,36,33,0.86)",
-  glassBorder:     "rgba(236,239,236,0.10)",
-  field:           "rgba(37,44,40,0.92)",
+  onAccent:        "#0B211C",
+  glass:           "rgba(40,66,60,0.66)",
+  glassStrong:     "rgba(34,58,52,0.92)",
+  glassBorder:     "rgba(255,255,255,0.22)",
+  field:           "#16302A",
+  sun:             "#F2B33D",
+  onSun:           "#2B1D00",
+  stone:           "#456860",
+  track:           "#26433D",
+  ring:            "rgba(127,181,168,0.16)",
 };
 
 export type Appearance = "system" | "light" | "dark";
@@ -119,6 +129,20 @@ function chooseScheme(): "light" | "dark" {
 export const isDark = chooseScheme() === "dark";
 export const colors = isDark ? dark : light;
 
+// Two or three stops each, for expo-linear-gradient.
+export const gradients = {
+  screen: [colors.gradientTop, colors.bg, colors.gradientBottom] as const,
+  pine: isDark ? (["#A3DECD", "#7CC2AE"] as const) : (["#2C7866", "#184E43"] as const),
+  sun: ["#FFD27A", "#F0A92C"] as const,
+  card: isDark ? (["#1C332E", "#162925"] as const) : (["#FFFFFF", "#F6FBF9"] as const),
+  // White text on every stop, light and dark.
+  hero: ["#2B7C6A", "#174F47", "#0E3540"] as const,
+  glass: isDark ? (["rgba(58,90,82,0.94)", "rgba(28,50,45,0.94)"] as const) : (["rgba(255,255,255,0.95)", "rgba(236,246,243,0.88)"] as const),
+};
+
+// Embedded by the expo-font plugin in app.json, with their weights.
+export const fonts = { body: "Figtree", display: "BricolageGrotesque" } as const;
+
 // 8pt grid — matches iOS HIG spacing
 export const spacing = {
   xs:  4,
@@ -131,120 +155,133 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  sm:   6,
-  md:   10,
-  lg:   14,
-  xl:   18,
-  xxl:  22,
+  sm:   10,
+  md:   16,
+  lg:   22,
+  xl:   26,
+  xxl:  30,
   full: 999,
 } as const;
 
-// SF-style type scale — optical sizes match iOS Dynamic Type
+// Type scale: Bricolage Grotesque for titles, Figtree for everything else.
 export const typography = {
   largeTitle: {
+    fontFamily: fonts.display,
     fontSize: 34,
     fontWeight: "700" as const,
-    letterSpacing: 0.37,
-    lineHeight: 41,
+    letterSpacing: 0,
+    lineHeight: 39,
   },
   title1: {
+    fontFamily: fonts.display,
     fontSize: 28,
     fontWeight: "700" as const,
-    letterSpacing: 0.36,
+    letterSpacing: 0,
     lineHeight: 34,
   },
   title2: {
+    fontFamily: fonts.display,
     fontSize: 22,
     fontWeight: "700" as const,
-    letterSpacing: 0.35,
+    letterSpacing: 0,
     lineHeight: 28,
   },
   title3: {
+    fontFamily: fonts.display,
     fontSize: 20,
     fontWeight: "600" as const,
-    letterSpacing: 0.38,
+    letterSpacing: 0,
     lineHeight: 25,
   },
   headline: {
+    fontFamily: fonts.body,
     fontSize: 17,
     fontWeight: "600" as const,
-    letterSpacing: -0.41,
+    letterSpacing: 0,
     lineHeight: 22,
   },
   body: {
+    fontFamily: fonts.body,
     fontSize: 17,
     fontWeight: "400" as const,
-    letterSpacing: -0.41,
+    letterSpacing: 0,
     lineHeight: 22,
   },
   callout: {
+    fontFamily: fonts.body,
     fontSize: 16,
     fontWeight: "400" as const,
-    letterSpacing: -0.32,
+    letterSpacing: 0,
     lineHeight: 21,
   },
   subheadline: {
+    fontFamily: fonts.body,
     fontSize: 15,
     fontWeight: "400" as const,
-    letterSpacing: -0.24,
+    letterSpacing: 0,
     lineHeight: 20,
   },
   footnote: {
-    fontSize: 13,
+    fontFamily: fonts.body,
+    fontSize: 14,
     fontWeight: "400" as const,
-    letterSpacing: -0.08,
+    letterSpacing: 0,
     lineHeight: 18,
   },
   caption: {
-    fontSize: 12,
+    fontFamily: fonts.body,
+    fontSize: 13,
     fontWeight: "400" as const,
     letterSpacing: 0,
     lineHeight: 16,
   },
   // Legacy aliases used across existing screens
   heading: {
+    fontFamily: fonts.display,
     fontSize: 28,
     fontWeight: "700" as const,
-    letterSpacing: 0.36,
+    letterSpacing: 0,
     lineHeight: 34,
   },
   bodySmall: {
+    fontFamily: fonts.body,
     fontSize: 15,
     fontWeight: "400" as const,
-    letterSpacing: -0.24,
+    letterSpacing: 0,
     lineHeight: 20,
   },
   sectionTitle: {
-    fontSize: 13,
+    fontFamily: fonts.body,
+    fontSize: 14,
     fontWeight: "600" as const,
-    letterSpacing: -0.08,
-    textTransform: "uppercase" as const,
+    letterSpacing: 0,
   },
   button: {
+    fontFamily: fonts.body,
     fontSize: 17,
     fontWeight: "600" as const,
-    letterSpacing: -0.41,
+    letterSpacing: 0,
   },
 } as const;
 
 // Elevation — depth through shadow, not borders
 export const shadow = {
   sm: {
-    shadowColor: "#000",
+    shadowColor: "#103C34",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.06,
     shadowRadius: 3,
     elevation: 2,
   },
   md: {
-    shadowColor: "#000",
+    shadowColor: "#103C34",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 8,
     elevation: 4,
   },
   lg: {
-    shadowColor: "#000",
+    shadowColor: "#103C34",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.12,
     shadowRadius: 16,

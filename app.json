@@ -2,14 +2,14 @@
   "expo": {
     "name": "Beginora",
     "slug": "beginora",
-    "version": "0.2.20",
+    "version": "0.2.21",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "beginora",
     "android": {
       "package": "app.beginora.android",
-      "versionCode": 22,
+      "versionCode": 23,
       "adaptiveIcon": {
         "backgroundColor": "#F7F4EF",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -26,7 +26,8 @@
         "android.permission.VIBRATE",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.SCHEDULE_EXACT_ALARM"
-      ]
+      ],
+      "blockedPermissions": ["android.permission.WRITE_CONTACTS", "android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "ios": {
       "bundleIdentifier": "app.beginora.ios",
@@ -46,7 +47,20 @@
       "expo-updates",
       "expo-secure-store",
       "expo-status-bar",
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              { "fontFamily": "Figtree", "fontDefinitions": [{ "path": "node_modules/@expo-google-fonts/figtree/400Regular/Figtree_400Regular.ttf", "weight": 400 }, { "path": "node_modules/@expo-google-fonts/figtree/600SemiBold/Figtree_600SemiBold.ttf", "weight": 600 }, { "path": "node_modules/@expo-google-fonts/figtree/700Bold/Figtree_700Bold.ttf", "weight": 700 }] },
+              { "fontFamily": "BricolageGrotesque", "fontDefinitions": [{ "path": "node_modules/@expo-google-fonts/bricolage-grotesque/400Regular/BricolageGrotesque_400Regular.ttf", "weight": 400 }, { "path": "node_modules/@expo-google-fonts/bricolage-grotesque/600SemiBold/BricolageGrotesque_600SemiBold.ttf", "weight": 600 }, { "path": "node_modules/@expo-google-fonts/bricolage-grotesque/700Bold/BricolageGrotesque_700Bold.ttf", "weight": 700 }] }
+            ]
+          },
+          "ios": {
+            "fonts": ["node_modules/@expo-google-fonts/figtree/400Regular/Figtree_400Regular.ttf", "node_modules/@expo-google-fonts/figtree/600SemiBold/Figtree_600SemiBold.ttf", "node_modules/@expo-google-fonts/figtree/700Bold/Figtree_700Bold.ttf", "node_modules/@expo-google-fonts/bricolage-grotesque/400Regular/BricolageGrotesque_400Regular.ttf", "node_modules/@expo-google-fonts/bricolage-grotesque/600SemiBold/BricolageGrotesque_600SemiBold.ttf", "node_modules/@expo-google-fonts/bricolage-grotesque/700Bold/BricolageGrotesque_700Bold.ttf"]
+          }
+        }
+      ],
       [
         "expo-splash-screen",
         {
@@ -81,7 +95,7 @@
         {
           "photosPermission": "Allow Beginora to use your photos of diagrams and timetables.",
           "cameraPermission": "Allow Beginora to take photos of diagrams and timetables.",
-          "microphonePermission": false
+          "microphonePermission": "Allow Beginora to hear you when you talk to it."
         }
       ],
       "llama.rn",

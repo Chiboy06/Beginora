@@ -15,6 +15,7 @@ import { CATALOG } from "../lib/models/catalog";
 import { listGgufFiles, type HfFile } from "../lib/models/hf-client";
 import type { CatalogModel, InstalledModel } from "../lib/models/types";
 import { formatBytes, formatDuration, percent, fitLabel, isReasoningModel, REASONING_MODEL_NOTE, isTinyModel, TINY_MODEL_NOTE, type FitLabel } from "../lib/models/format";
+import { tx } from "../lib/ui/tr";
 import { colors, spacing, radii, typography } from "../lib/theme";
 
 export default function ModelsScreen() {
@@ -46,9 +47,9 @@ export default function ModelsScreen() {
   );
 
   const confirmRemove = (m: InstalledModel) => {
-    Alert.alert("Delete model", `Remove "${m.displayName}" and free ${formatBytes(m.sizeBytes)}?`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => remove(m.id) },
+    Alert.alert(tx("Delete model"), tx("Remove \"{0}\" and free {1}?", m.displayName, formatBytes(m.sizeBytes)), [
+      { text: tx("Cancel"), style: "cancel" },
+      { text: tx("Delete"), style: "destructive", onPress: () => remove(m.id) },
     ]);
   };
 
@@ -61,7 +62,7 @@ export default function ModelsScreen() {
     const asset = result.assets[0];
     const name = asset.name ?? "";
     if (!name.endsWith(".gguf")) {
-      Alert.alert("Invalid file", "Please select a .gguf model file.");
+      Alert.alert(tx("Invalid file"), tx("Please select a .gguf model file."));
       return;
     }
     await importLocalModel(asset.uri, name);
@@ -70,25 +71,25 @@ export default function ModelsScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.notice}>
-        Browsing or downloading a model is the only time Beginora uses the network, and only when you tap. Everything else stays on your device.
+        {tx("Browsing and downloading models uses the internet, only when you tap. Once downloaded, a model works offline.")}
       </Text>
       <View style={styles.deviceRow}>
         <Text style={styles.deviceText}>
-          {caps?.deviceName ?? "Your device"}
+          {caps?.deviceName ?? tx("Your device")}
           {caps?.totalRamMb ? ` · ${(caps.totalRamMb / 1024).toFixed(0)} GB RAM` : ""}
-          {freeBytes != null ? ` · ${formatBytes(freeBytes)} free` : ""}
+          {freeBytes != null ? tx(" · {0} free", formatBytes(freeBytes)) : ""}
         </Text>
       </View>
 
       {error && (
         <TouchableOpacity accessibilityRole="button" style={styles.errorBanner} onPress={clearError} activeOpacity={0.8}>
           <Text style={styles.errorText}>{error}</Text>
-          <Text style={styles.errorDismiss}>Tap to dismiss</Text>
+          <Text style={styles.errorDismiss}>{tx("Tap to dismiss")}</Text>
         </TouchableOpacity>
       )}
 
       {/* Recommended catalog */}
-      <Text style={styles.sectionTitle}>Recommended</Text>
+      <Text style={styles.sectionTitle}>{tx("Recommended")}</Text>
       {CATALOG.map((m) => (
         <CatalogRow
           key={m.id}
@@ -107,7 +108,7 @@ export default function ModelsScreen() {
       {/* Installed (non-catalog, e.g. imported or ad-hoc HF) */}
       {installed.filter((m) => !CATALOG.some((c) => c.hfRepo === m.hfRepo)).length > 0 && (
         <>
-          <Text style={styles.sectionTitle}>Installed</Text>
+          <Text style={styles.sectionTitle}>{tx("Installed")}</Text>
           {installed
             .filter((m) => !CATALOG.some((c) => c.hfRepo === m.hfRepo))
             .map((m) => (
@@ -126,14 +127,14 @@ export default function ModelsScreen() {
       )}
 
       {/* Add from HuggingFace */}
-      <Text style={styles.sectionTitle}>Add from HuggingFace</Text>
+      <Text style={styles.sectionTitle}>{tx("Add from HuggingFace")}</Text>
       <AddFromHuggingFace onDownload={downloadFromRepo} />
 
       {/* Import local file */}
-      <Text style={styles.sectionTitle}>Import local file</Text>
+      <Text style={styles.sectionTitle}>{tx("Import local file")}</Text>
       <View style={styles.card}>
         <Text style={styles.rowDesc}>
-          Already have a .gguf file on your device? Import it directly.
+          {tx("Already have a .gguf file on your device? Import it directly.")}
         </Text>
         <TouchableOpacity accessibilityRole="button"
           style={[styles.btn, styles.btnOutline, { marginTop: spacing.md, alignSelf: "flex-start" }]}
@@ -144,7 +145,7 @@ export default function ModelsScreen() {
           {busy ? (
             <ActivityIndicator size="small" color={colors.accent} />
           ) : (
-            <Text style={styles.btnOutlineText}>Choose .gguf file</Text>
+            <Text style={styles.btnOutlineText}>{tx("Choose .gguf file")}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -174,7 +175,7 @@ function ProgressBar({ written, total, etaSeconds }: { written: number; total: n
       </View>
       <Text style={styles.progressText}>
         {formatBytes(written)} / {formatBytes(total)} · {Math.round(pct)}%
-        {etaSeconds != null && etaSeconds > 0 ? ` · ${formatDuration(etaSeconds)} left` : ""}
+        {etaSeconds != null && etaSeconds > 0 ? tx(" · {0} left", formatDuration(etaSeconds)) : ""}
       </Text>
     </View>
   );
@@ -226,41 +227,41 @@ function CatalogRow({
         <ProgressBar written={prog.bytesWritten} total={prog.bytesTotal} etaSeconds={prog.etaSeconds} />
       )}
       {installed?.state === "paused" && !downloading && (
-        <Text style={styles.rowHint}>Paused. Your progress is saved: tap Resume when you are back online.</Text>
+        <Text style={styles.rowHint}>{tx("Paused. Your progress is saved: tap Resume when you are back online.")}</Text>
       )}
       {installed && installed.state !== "ready" && installed.state !== "paused" && !downloading && (
-        <Text style={styles.rowError}>Download didn’t finish. Tap Resume to try again, or Delete.</Text>
+        <Text style={styles.rowError}>{tx("Download didn’t finish. Tap Resume to try again, or Delete.")}</Text>
       )}
 
       <View style={styles.btnRow}>
         {installed && installed.state !== "ready" && !downloading && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={() => onResume(installed.id)} activeOpacity={0.7}>
-            <Text style={styles.btnPrimaryText}>Resume</Text>
+            <Text style={styles.btnPrimaryText}>{tx("Resume")}</Text>
           </TouchableOpacity>
         )}
         {!installed && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={onDownload} activeOpacity={0.7}>
-            <Text style={styles.btnPrimaryText}>Download</Text>
+            <Text style={styles.btnPrimaryText}>{tx("Download")}</Text>
           </TouchableOpacity>
         )}
         {downloading && installed && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnOutline]} onPress={() => onCancel(installed.id)} activeOpacity={0.7}>
-            <Text style={styles.btnOutlineText}>Cancel</Text>
+            <Text style={styles.btnOutlineText}>{tx("Cancel")}</Text>
           </TouchableOpacity>
         )}
         {installed && installed.state === "ready" && !installed.isActive && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={() => onActivate(installed.id)} activeOpacity={0.7}>
-            <Text style={styles.btnPrimaryText}>Use this model</Text>
+            <Text style={styles.btnPrimaryText}>{tx("Use this model")}</Text>
           </TouchableOpacity>
         )}
         {installed?.isActive && (
           <View style={[styles.btn, styles.btnActive]}>
-            <Text style={styles.btnActiveText}>● Active</Text>
+            <Text style={styles.btnActiveText}>{tx("● Active")}</Text>
           </View>
         )}
         {installed && !downloading && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnGhost]} onPress={() => onRemove(installed)} activeOpacity={0.7}>
-            <Text style={styles.btnGhostText}>Delete</Text>
+            <Text style={styles.btnGhostText}>{tx("Delete")}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -294,7 +295,7 @@ function InstalledRow({
       </View>
       {model.hfRepo && <Text style={styles.rowHint}>{model.hfRepo}</Text>}
       <Text style={styles.rowHint}>
-        {model.role === "embedding" ? "Used for: searching your documents" : "Used for: chat and answers"}
+        {model.role === "embedding" ? tx("Used for: searching your documents") : tx("Used for: chat and answers")}
       </Text>
       {isReasoningModel(`${model.displayName} ${model.hfRepo ?? ""} ${model.hfFile ?? ""}`) && (
         <Text style={styles.rowError}>{REASONING_MODEL_NOTE}</Text>
@@ -302,10 +303,10 @@ function InstalledRow({
       {isTinyModel(`${model.displayName} ${model.hfFile ?? ""}`) && <Text style={styles.rowHint}>{TINY_MODEL_NOTE}</Text>}
       {/* Also catches rows left "downloading" when Android killed the app mid-download. */}
       {model.state === "paused" && !downloading && (
-        <Text style={styles.rowHint}>Paused. Your progress is saved: tap Resume when you are back online.</Text>
+        <Text style={styles.rowHint}>{tx("Paused. Your progress is saved: tap Resume when you are back online.")}</Text>
       )}
       {model.state !== "ready" && model.state !== "paused" && !downloading && (
-        <Text style={styles.rowError}>Download didn’t finish. Tap Resume to try again, or Delete.</Text>
+        <Text style={styles.rowError}>{tx("Download didn’t finish. Tap Resume to try again, or Delete.")}</Text>
       )}
 
       {downloading && progress && (
@@ -315,38 +316,38 @@ function InstalledRow({
       <View style={styles.btnRow}>
         {downloading && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnOutline]} onPress={() => onCancel(model.id)} activeOpacity={0.7}>
-            <Text style={styles.btnOutlineText}>Cancel</Text>
+            <Text style={styles.btnOutlineText}>{tx("Cancel")}</Text>
           </TouchableOpacity>
         )}
         {model.state !== "ready" && !downloading && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={() => onResume(model.id)} activeOpacity={0.7}>
-            <Text style={styles.btnPrimaryText}>Resume</Text>
+            <Text style={styles.btnPrimaryText}>{tx("Resume")}</Text>
           </TouchableOpacity>
         )}
         {model.state === "ready" && !model.isActive && model.role === "primary" && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={() => onActivate(model.id)} activeOpacity={0.7}>
-            <Text style={styles.btnPrimaryText}>Use this model</Text>
+            <Text style={styles.btnPrimaryText}>{tx("Use this model")}</Text>
           </TouchableOpacity>
         )}
         {model.state === "ready" && (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel={model.role === "embedding" ? "Use this model for chat instead" : "Use this model for document search instead"}
+            accessibilityLabel={model.role === "embedding" ? tx("Use this model for chat instead") : tx("Use this model for document search instead")}
             style={[styles.btn, styles.btnOutline]}
             onPress={() => onSetRole(model.id, model.role === "embedding" ? "primary" : "embedding")}
             activeOpacity={0.7}
           >
-            <Text style={styles.btnOutlineText}>{model.role === "embedding" ? "Use for chat" : "Use for documents"}</Text>
+            <Text style={styles.btnOutlineText}>{model.role === "embedding" ? tx("Use for chat") : tx("Use for documents")}</Text>
           </TouchableOpacity>
         )}
         {model.isActive && (
           <View style={[styles.btn, styles.btnActive]}>
-            <Text style={styles.btnActiveText}>● Active</Text>
+            <Text style={styles.btnActiveText}>{tx("● Active")}</Text>
           </View>
         )}
         {!downloading && (
           <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnGhost]} onPress={() => onRemove(model)} activeOpacity={0.7}>
-            <Text style={styles.btnGhostText}>Delete</Text>
+            <Text style={styles.btnGhostText}>{tx("Delete")}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -367,7 +368,7 @@ function AddFromHuggingFace({
   const browse = async () => {
     const trimmed = repo.trim();
     if (!trimmed.includes("/")) {
-      setErr("Enter a repo id like 'Qwen/Qwen3-4B-GGUF'.");
+      setErr(tx("Enter a repo id like 'Qwen/Qwen3-4B-GGUF'."));
       return;
     }
     setLoading(true);
@@ -375,11 +376,11 @@ function AddFromHuggingFace({
     setFiles(null);
     try {
       const found = await listGgufFiles(trimmed);
-      if (found.length === 0) setErr("No .gguf files in this repo.");
+      if (found.length === 0) setErr(tx("No .gguf files in this repo."));
       setFiles(found);
     } catch (e) {
       const ex = e as Error & { code?: string };
-      setErr(ex.code === "GATED" ? "This repo is gated (login required) — not supported yet." : ex.message);
+      setErr(ex.code === "GATED" ? tx("This repo is gated (login required) — not supported yet.") : ex.message);
     } finally {
       setLoading(false);
     }
@@ -388,7 +389,7 @@ function AddFromHuggingFace({
   return (
     <View style={styles.card}>
       <Text style={styles.rowDesc}>
-        Paste any public HuggingFace GGUF repo to list its files and download the quant you want.
+        {tx("Paste any public HuggingFace GGUF repo to list its files and download the quant you want.")}
       </Text>
       <View style={styles.hfInputRow}>
         <TextInput
@@ -401,7 +402,7 @@ function AddFromHuggingFace({
           autoCorrect={false}
         />
         <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={browse} disabled={loading} activeOpacity={0.7}>
-          {loading ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Text style={styles.btnPrimaryText}>Browse</Text>}
+          {loading ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Text style={styles.btnPrimaryText}>{tx("Browse")}</Text>}
         </TouchableOpacity>
       </View>
       {err && <Text style={styles.rowError}>{err}</Text>}
@@ -417,7 +418,7 @@ function AddFromHuggingFace({
             onPress={() => onDownload(repo.trim(), f, repo.trim().split("/").pop() ?? "Model")}
             activeOpacity={0.7}
           >
-            <Text style={styles.btnPrimaryText}>Download</Text>
+            <Text style={styles.btnPrimaryText}>{tx("Download")}</Text>
           </TouchableOpacity>
         </View>
       ))}

@@ -160,7 +160,10 @@ export const useChatStore = create<ChatState>((set, get) => {
 
   init: async () => {
     const lang = await getConfig("language");
-    if (lang === "en" || lang === "it") set({ language: lang as Language });
+    if (lang === "en" || lang === "it") {
+      prefs.language = lang; // what tr() and speech read
+      set({ language: lang as Language });
+    }
 
     // Every launch opens on a fresh chat with the welcome; earlier chats stay in
     // History. Lazy: the conversation is only persisted with its first message.
@@ -230,6 +233,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       return;
     }
 
+    // Locked before the first await, or a double tap sends twice.
+    set({ isGenerating: true });
     // Moving on with a new message implicitly declines any unconfirmed action.
     if (get().pendingConfirmation) {
       await get().resolveConfirmation(false);
@@ -276,7 +281,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     // before userMsg was appended). processMessage appends the current text
     // itself — passing post-append state here sent the user's message to the
     // model TWICE (once from history, once appended).
-    const stream = createTokenBatcher((chunk) => set((s) => ({ streamingText: s.streamingText + chunk })));
+    const stream = createTokenBatcher((chunk) => set((s) => (s.conversationId === conversationId ? { streamingText: s.streamingText + chunk } : {})));
     let response: OrchestratorResponse;
     try {
       response = await processMessage(
@@ -295,10 +300,16 @@ export const useChatStore = create<ChatState>((set, get) => {
         // same instant to keep the KV prefix byte-identical.
         new Date(userMsg.createdAt),
       );
+    } catch (err) {
+      response = { type: "error", error: err instanceof Error ? err.message : String(err) };
     } finally {
       // The final message replaces the stream; a late flush must not reappear.
       stream.reset();
     }
+
+    // The user may have opened another chat meanwhile: the reply is still saved
+    // to its own chat, but must not appear in the one on screen.
+    const onScreen = () => get().conversationId === conversationId;
 
     // Create assistant message based on response type
     let assistantMsg: Message;
@@ -333,6 +344,11 @@ export const useChatStore = create<ChatState>((set, get) => {
           }),
           createdAt: Date.now(),
         };
+        if (!onScreen()) {
+          // Nobody can approve it there, so it is not kept as waiting.
+          set({ isGenerating: false, streamingText: "" });
+          return;
+        }
         set((s) => ({
           messages: [...s.messages, pendingMsg],
           isGenerating: false,
@@ -364,12 +380,12 @@ export const useChatStore = create<ChatState>((set, get) => {
         break;
 
       case "error":
-        set({ isGenerating: false, streamingText: "", error: response.error });
+        set({ isGenerating: false, streamingText: "", ...(onScreen() ? { error: response.error } : {}) });
         return;
     }
 
     set((s) => ({
-      messages: [...s.messages, assistantMsg],
+      messages: onScreen() ? [...s.messages, assistantMsg] : s.messages,
       isGenerating: false,
       streamingText: "",
     }));
@@ -487,6 +503,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   },
 
   setLanguage: async (lang: Language) => {
+    prefs.language = lang;
     set({ language: lang });
     await setConfig("language", lang);
   },

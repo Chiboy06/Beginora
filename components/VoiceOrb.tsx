@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { tr } from "../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../lib/theme";
 
 export function VoiceOrb({
@@ -31,14 +32,14 @@ export function VoiceOrb({
     Animated.spring(scale, { toValue: target, useNativeDriver: true, speed: 20, bounciness: 4 }).start();
   }, [listening, speaking, level, reduceMotion, scale]);
 
-  const state = listening ? "Listening… tap when you're done" : thinking ? "Thinking…" : speaking ? "Talking. Tap to interrupt" : "";
+  const state = listening ? tr("Listening… tap when you're done", "Ti ascolto… tocca quando hai finito") : thinking ? tr("Thinking…", "Ci penso…") : speaking ? tr("Talking. Tap to interrupt", "Sto parlando. Tocca per interrompere") : "";
 
   return (
     <View style={styles.panel}>
       <Pressable
         onPress={onTap}
         accessibilityRole="button"
-        accessibilityLabel={listening ? "Finish speaking" : speaking ? "Interrupt and talk" : "Voice"}
+        accessibilityLabel={listening ? tr("Finish speaking", "Ho finito") : speaking ? tr("Interrupt and talk", "Interrompi e parla") : tr("Voice", "Voce")}
         style={styles.hit}
       >
         <Animated.View style={[styles.orb, listening && styles.orbListening, { transform: [{ scale }] }]} />

@@ -10,6 +10,7 @@ import { Button, Card, SectionTitle, kit } from "../../components/Kit";
 import { GlassScreen } from "../../components/GlassSurface";
 import { deleteRoutine, getRoutines, saveRoutine, type Routine } from "../../lib/storage/database";
 import { parseSteps, ROUTINE_LIBRARY, routineMinutes, type RoutineTemplate } from "../../lib/planner/routine-library";
+import { tx } from "../../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../../lib/theme";
 
 // A new routine saved from a template or the "make your own" form.
@@ -44,27 +45,27 @@ export default function RoutinesScreen() {
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
-        <Text style={kit.sub}>Short steps with a timer each. Skip any step; there is no streak to lose.</Text>
+        <Text style={kit.sub}>{tx("Short steps with a timer each. Skip any step; there is no streak to lose.")}</Text>
 
-        <SectionTitle>My routines</SectionTitle>
-        {mine.length === 0 && <Text style={kit.muted}>None yet. Add one from the library below.</Text>}
+        <SectionTitle>{tx("My routines")}</SectionTitle>
+        {mine.length === 0 && <Text style={kit.muted}>{tx("None yet. Add one from the library below.")}</Text>}
         {mine.map((r) => (
           <View key={r.id} style={styles.row}>
-            <TouchableOpacity style={styles.main} onPress={() => router.push(`/routines/${r.id}`)} accessibilityRole="button" accessibilityLabel={`Start ${r.name}`}>
+            <TouchableOpacity style={styles.main} onPress={() => router.push(`/routines/${r.id}`)} accessibilityRole="button" accessibilityLabel={tx("Start {0}", r.name)}>
               <Text style={styles.emoji}>{r.emoji ?? "⭐"}</Text>
               <View style={styles.flex}>
                 <Text style={styles.name}>{r.name}</Text>
-                <Text style={kit.muted}>{r.steps.length} steps · about {routineMinutes(r.steps)} min</Text>
+                <Text style={kit.muted}>{r.steps.length} {tx("steps · about")} {routineMinutes(r.steps)} {tx("min")}</Text>
               </View>
               <Ionicons name="play-circle" size={30} color={colors.accent} />
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => Alert.alert(`Delete "${r.name}"?`, undefined, [
-                { text: "Cancel", style: "cancel" },
-                { text: "Delete", style: "destructive", onPress: () => void deleteRoutine(r.id).then(load) },
+              onPress={() => Alert.alert(tx("Delete \"{0}\"?", r.name), undefined, [
+                { text: tx("Cancel"), style: "cancel" },
+                { text: tx("Delete"), style: "destructive", onPress: () => void deleteRoutine(r.id).then(load) },
               ])}
               accessibilityRole="button"
-              accessibilityLabel={`Delete ${r.name}`}
+              accessibilityLabel={tx("Delete {0}", r.name)}
               style={styles.iconBtn}
             >
               <Ionicons name="trash-outline" size={20} color={colors.textSecondary} />
@@ -72,32 +73,32 @@ export default function RoutinesScreen() {
           </View>
         ))}
 
-        <SectionTitle>Library</SectionTitle>
+        <SectionTitle>{tx("Library")}</SectionTitle>
         {ROUTINE_LIBRARY.map((t) => (
           <Card key={t.id} style={styles.libCard}>
             <Text style={styles.emoji}>{t.emoji}</Text>
             <View style={styles.flex}>
               <Text style={styles.name}>{t.name}</Text>
-              <Text style={kit.muted}>{t.about} {t.steps.length} steps · {routineMinutes(t.steps)} min</Text>
+              <Text style={kit.muted}>{t.about} {t.steps.length} {tx("steps ·")} {routineMinutes(t.steps)} {tx("min")}</Text>
               <Text style={styles.steps} numberOfLines={2}>{t.steps.map((s) => s.title).join(" → ")}</Text>
             </View>
-            <Button label="Add" kind="secondary" onPress={() => void add(t)} />
+            <Button label={tx("Add")} kind="secondary" onPress={() => void add(t)} />
           </Card>
         ))}
 
-        <SectionTitle>Make your own</SectionTitle>
+        <SectionTitle>{tx("Make your own")}</SectionTitle>
         <Card style={{ gap: spacing.sm }}>
-          <TextInput value={name} onChangeText={setName} placeholder="Name, e.g. After school" placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel="Routine name" maxLength={60} />
+          <TextInput value={name} onChangeText={setName} placeholder={tx("Name, e.g. After school")} placeholderTextColor={colors.textPlaceholder} style={kit.input} accessibilityLabel={tx("Routine name")} maxLength={60} />
           <TextInput
             value={stepsText}
             onChangeText={setStepsText}
-            placeholder={"One step per line, minutes at the end:\nSnack 10\nHomework 25\nPack bag 5"}
+            placeholder={tx("One step per line, minutes at the end:\nSnack 10\nHomework 25\nPack bag 5")}
             placeholderTextColor={colors.textPlaceholder}
             style={[kit.input, { minHeight: 110, textAlignVertical: "top" }]}
             multiline
-            accessibilityLabel="Routine steps, one per line"
+            accessibilityLabel={tx("Routine steps, one per line")}
           />
-          <Button label="Save routine" onPress={create} disabled={!name.trim() || !stepsText.trim()} />
+          <Button label={tx("Save routine")} onPress={create} disabled={!name.trim() || !stepsText.trim()} />
         </Card>
       </ScrollView>
     </GlassScreen>

@@ -13,9 +13,12 @@ import {
   deleteTask,
   updateTaskDetails,
   rollTaskForward,
+  logFinished,
+  unlogFinished,
 } from "../storage/database";
 import { cancelLocalReminder, scheduleLocalReminder } from "../native/reminders";
 import { nextOccurrence } from "../planner/schedule";
+import { stepsOf } from "../planner/pond";
 
 export interface TaskDetails {
   title: string;
@@ -35,6 +38,15 @@ async function scheduleTaskReminder(task: { id: string; title: string }, dueAt: 
   return result.success && result.identifier ? result.identifier : null;
 }
 
+// One stone per task and day, however often it is ticked.
+const stoneId = (taskId: string, at: number) => `task:${taskId}:${new Date(at).toDateString()}`;
+
+function layStone(task: Task | undefined, status: Task["status"], at: number): void {
+  if (!task || (status === "done") === (task.status === "done")) return;
+  const change = status === "done" ? logFinished({ id: stoneId(task.id, at), kind: "task", title: task.title, at }) : unlogFinished(stoneId(task.id, at));
+  void change.catch(() => {});
+}
+
 interface TaskState {
   tasks: Task[];
   loading: boolean;
@@ -48,6 +60,8 @@ interface TaskState {
   setFirstAction: (id: string, firstAction: string) => Promise<void>;
   setStatus: (id: string, status: Task["status"]) => Promise<void>;
   setStatusWithOutcome: (id: string, status: Task["status"], outcome: TaskOutcome) => Promise<void>;
+  // Marks the current step done and moves to the next. True when that was the last one.
+  finishStep: (id: string) => Promise<boolean>;
   setReminderId: (id: string, reminderId: string | null) => Promise<void>;
   cancelReminder: (id: string) => Promise<void>;
   recordOutcome: (id: string, outcome: TaskOutcome) => Promise<void>;
@@ -67,11 +81,14 @@ export const useTaskStore = create<TaskState>((set, get) => {
       set({ error: "Done, but the next repeat could not be scheduled." });
       return false;
     }
+    // Next time starts from the first step again.
+    const first = task.steps.includes(task.firstAction ?? "") ? task.steps[0] : task.firstAction;
+    if (first && first !== task.firstAction) await updateTaskPlan(task.id, first, task.steps).catch(() => {});
     if (task.reminderId) await cancelLocalReminder(task.reminderId).catch(() => false);
     const reminderId = task.reminderId ? await scheduleTaskReminder(task, next).catch(() => null) : null;
     await updateTaskReminderId(task.id, reminderId).catch(() => {});
     set((s) => ({
-      tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, status: "pending", completedAt: finishedAt, dueAt: next, reminderId } : t)),
+      tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, status: "pending", completedAt: finishedAt, dueAt: next, reminderId, firstAction: first } : t)),
     }));
     return true;
   };
@@ -212,6 +229,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
           : task,
       ),
     }));
+    layStone(previous, status, now);
     if (status === "done" && previous && (await rollRepeating(previous))) return;
     if (status === "done" && previous?.reminderId) {
       try {
@@ -247,6 +265,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
           : task,
       ),
     }));
+    layStone(previous, status, now);
     if (status === "done" && previous && (await rollRepeating(previous))) return;
     if (status === "done" && previous?.reminderId) {
       try {
@@ -264,6 +283,20 @@ export const useTaskStore = create<TaskState>((set, get) => {
         set({ error: "Task completed, but its reminder could not be cancelled." });
       }
     }
+  },
+
+  finishStep: async (id) => {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return true;
+    const { all, at } = stepsOf(task);
+    if (at >= all.length - 1) {
+      await get().setStatusWithOutcome(id, "done", "completed");
+      return true;
+    }
+    await get().setPlan(id, all[at + 1], all);
+    const now = Date.now();
+    void logFinished({ id: `step:${id}:${at}:${new Date(now).toDateString()}`, kind: "step", title: all[at], at: now }).catch(() => {});
+    return false;
   },
 
   setReminderId: async (id, reminderId) => {

@@ -1,186 +1,76 @@
+// Phone access: each Android permission, what it is for, and one button.
+
 import { useCallback, useEffect, useState } from "react";
-import { Alert, AppState, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
-import { GlassScreen, GlassSurface } from "../components/GlassSurface";
-import { listConnectors } from "../lib/connectors/registry";
-import {
-  readConnectorPermissionStates,
-  requestConnectorPermission,
-  REQUESTABLE_CONNECTORS,
-} from "../lib/connectors/permission-service";
+import { Alert, AppState, Linking, Platform, ScrollView, Text } from "react-native";
+import { useFocusEffect } from "expo-router";
+import type { Ionicons } from "@expo/vector-icons";
+import { Row, kit } from "../components/Kit";
+import { GlassScreen } from "../components/GlassSurface";
+import { readConnectorPermissionStates, requestConnectorPermission } from "../lib/connectors/permission-service";
 import { hasUsageAccess, openUsageAccessSettings } from "../lib/native/usage-access";
 import { allowOnTimeReminders, onTimeRemindersAllowed } from "../lib/native/reminders";
-import type { ConnectorPermissionState } from "../lib/connectors/types";
-import { colors, radii, spacing, typography } from "../lib/theme";
+import { tr } from "../lib/ui/tr";
+import { colors, spacing } from "../lib/theme";
 
-const ROUTES: Record<string, string> = {
-  "device-calendar": "/calendar",
-  "device-contacts": "/connectors",
-  "android-voice-input": "/connectors",
-  "local-reminders": "/calendar",
-  "background-model": "/settings",
-  "telegram-task-summaries": "/settings",
-  "app-updates": "/settings",
-  "email-composer": "/email",
-  "local-documents": "/documents",
-  "on-device-model": "/models",
-  "paired-mcp": "/mcp",
-};
+type Icon = React.ComponentProps<typeof Ionicons>["name"];
 
-const STATUS: Record<ConnectorPermissionState, string> = {
-  unavailable: "Unavailable on this device",
-  available: "Ready",
-  not_requested: "Not requested",
-  not_granted: "Not granted; requested when used",
-  disabled: "Configured but disabled",
-  granted: "Allowed",
-  denied: "Not allowed",
-  revoked: "Permission removed",
-};
+const ASKS: { id: string; icon: Icon; title: () => string; about: () => string }[] = [
+  { id: "android-voice-input", icon: "mic-outline", title: () => tr("Microphone", "Microfono"), about: () => tr("To talk instead of typing.", "Per parlare invece di scrivere.") },
+  { id: "local-reminders", icon: "notifications-outline", title: () => tr("Notifications", "Notifiche"), about: () => tr("For the reminders you set.", "Per i promemoria che imposti.") },
+  { id: "device-calendar", icon: "calendar-outline", title: () => tr("Calendar", "Calendario"), about: () => tr("Shows your events, and adds classes if you link one.", "Mostra i tuoi eventi e aggiunge le lezioni se ne colleghi uno.") },
+  { id: "device-contacts", icon: "people-outline", title: () => tr("Contacts", "Contatti"), about: () => tr("Finds a number when you ask to call or text someone.", "Trova un numero quando chiedi di chiamare o scrivere.") },
+];
 
-export default function ConnectorsScreen() {
-  const router = useRouter();
-  const [states, setStates] = useState<Record<string, ConnectorPermissionState>>({});
-
-  const [usageGranted, setUsageGranted] = useState(false);
-  const [onTime, setOnTime] = useState(true);
+export default function PhoneAccessScreen() {
+  const [on, setOn] = useState<Record<string, boolean>>({});
 
   const refresh = useCallback(() => {
-    readConnectorPermissionStates().then(setStates).catch(() => {});
-    void hasUsageAccess().then(setUsageGranted);
-    void onTimeRemindersAllowed().then(setOnTime).catch(() => setOnTime(false));
+    void Promise.all([readConnectorPermissionStates().catch(() => ({}) as Record<string, string>), hasUsageAccess(), onTimeRemindersAllowed().catch(() => false)])
+      .then(([s, usage, exact]) => setOn({ ...Object.fromEntries(ASKS.map((a) => [a.id, s[a.id] === "granted"])), usage, exact }));
   }, []);
-
-  useEffect(() => { refresh(); }, [refresh]);
-  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
-  // Grants made in Android settings show up as soon as the user comes back.
+  useFocusEffect(refresh);
+  // Changes made in Android's own settings show as soon as the user comes back.
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => { if (state === "active") refresh(); });
+    const sub = AppState.addEventListener("change", (s) => { if (s === "active") refresh(); });
     return () => sub.remove();
   }, [refresh]);
 
   const allow = async (id: string) => {
-    const state = await requestConnectorPermission(id).catch(() => null);
-    if (state === "denied") {
-      Alert.alert("Turn it on in Settings", "Android won't ask again for this permission. Open settings, tap Permissions, and allow it.", [
-        { text: "Not now", style: "cancel" },
-        { text: "Open settings", onPress: () => { void Linking.openSettings(); } },
+    if ((await requestConnectorPermission(id).catch(() => null)) === "denied") {
+      Alert.alert(tr("Turn it on in Android's settings", "Attivalo nelle impostazioni di Android"), tr("Android won't ask again here. Tap Permissions there and allow it.", "Android non lo chiederà più qui. Tocca Autorizzazioni e consentilo."), [
+        { text: tr("Not now", "Non ora"), style: "cancel" },
+        { text: tr("Open settings", "Apri impostazioni"), onPress: () => void Linking.openSettings() },
       ]);
     }
     refresh();
   };
 
-  const openBatterySettings = () => {
-    Linking.sendIntent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS").catch(() => { void Linking.openSettings(); });
-  };
+  const row = (id: string, icon: Icon, title: string, about: string, ask: () => void) => (
+    <Row
+      key={id}
+      icon={icon}
+      title={title}
+      sub={about}
+      onPress={on[id] ? undefined : ask}
+      label={`${title}. ${about} ${tr("Tap to allow.", "Tocca per consentire.")}`}
+      right={<Text style={[kit.link, on[id] && { color: colors.success }]}>{on[id] ? tr("On", "Attivo") : tr("Allow", "Consenti")}</Text>}
+    />
+  );
 
   return (
     <GlassScreen>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={styles.heading}>Your connections</Text>
-        <Text style={styles.intro}>
-          Tap Allow on anything you want Beginora to use. Everything is optional: tasks and the on-device model work with every permission off. Local reminders stay on this device; a calendar account may sync events you save, and email or Telegram receives only the content you choose to send.
-        </Text>
+      <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]}>
+        <Text style={kit.body}>{tr("All optional. Beginora works with every one of these off.", "Tutto facoltativo. Beginora funziona anche con tutto spento.")}</Text>
+        {ASKS.map((a) => row(a.id, a.icon, a.title(), a.about(), () => void allow(a.id)))}
         {Platform.OS === "android" && (
-          <GlassSurface style={styles.card}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>Phone-use patterns</Text>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{usageGranted ? "Allowed" : "Not allowed"}</Text>
-              </View>
-            </View>
-            <Text style={styles.description}>Lets gentle check-ins notice long scrolling or rapid app switching. App names and times only, kept on this phone. Find Beginora in the list and switch it on.</Text>
-            {!usageGranted && (
-              <TouchableOpacity style={styles.action} onPress={() => { void openUsageAccessSettings().catch(() => {}); }} accessibilityRole="button">
-                <Text style={styles.actionText}>Open usage access</Text>
-              </TouchableOpacity>
-            )}
-          </GlassSurface>
+          <>
+            {row("exact", "alarm-outline", tr("On-time reminders", "Promemoria puntuali"), tr("Without it, Android may ring late to save battery.", "Senza, Android può suonare in ritardo per risparmiare batteria."), () => void allowOnTimeReminders().then(refresh, refresh))}
+            {row("usage", "phone-portrait-outline", tr("Phone use", "Uso del telefono"), tr("App names and times only, kept on this phone.", "Solo nomi e orari delle app, restano sul telefono."), () => void openUsageAccessSettings().catch(() => {}))}
+            <Row icon="battery-half-outline" title={tr("Run in the background", "Esegui in background")} sub={tr("If reminders come late, allow Beginora in the battery list.", "Se i promemoria tardano, consenti Beginora nell'elenco batteria.")} onPress={() => void Linking.sendIntent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS").catch(() => Linking.openSettings())} />
+          </>
         )}
-        {Platform.OS === "android" && (
-          <GlassSurface style={styles.card}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>On-time reminders</Text>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{onTime ? "Allowed" : "Not allowed"}</Text>
-              </View>
-            </View>
-            <Text style={styles.description}>Lets reminders ring at the exact minute you set. Without it, Android may deliver them late to save battery.</Text>
-            {!onTime && (
-              <TouchableOpacity style={styles.action} onPress={() => { void allowOnTimeReminders().then(setOnTime).catch(() => {}); }} accessibilityRole="button">
-                <Text style={styles.actionText}>Allow on-time reminders</Text>
-              </TouchableOpacity>
-            )}
-          </GlassSurface>
-        )}
-        {Platform.OS === "android" && (
-          <GlassSurface style={styles.card}>
-            <Text style={styles.cardTitle}>Run in the background</Text>
-            <Text style={[styles.description, { marginTop: 8 }]}>Some phones stop apps in the background to save battery, which delays check-ins and Telegram replies. In the list, choose Beginora and allow it (on Samsung: Battery, then Unrestricted).</Text>
-            <TouchableOpacity style={styles.action} onPress={openBatterySettings} accessibilityRole="button">
-              <Text style={styles.actionText}>Open battery settings</Text>
-            </TouchableOpacity>
-          </GlassSurface>
-        )}
-        {listConnectors().map((connector) => (
-          <TouchableOpacity
-            key={connector.id}
-            activeOpacity={0.82}
-            accessibilityRole="button"
-            accessibilityLabel={`${connector.displayName}. ${STATUS[states[connector.id] ?? connector.permissionState]}. Open details.`}
-            onPress={() => router.push(ROUTES[connector.id] as never)}
-          >
-            <GlassSurface style={styles.card}>
-              <View style={styles.cardHeader}>
-                <Text style={styles.cardTitle}>{connector.displayName}</Text>
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{STATUS[states[connector.id] ?? connector.permissionState]}</Text>
-                </View>
-              </View>
-              <Text style={styles.description}>{connector.description}</Text>
-              <Text style={styles.detail}>{connector.userControl}</Text>
-              <Text style={styles.capabilities}>
-                {connector.offline ? "Works offline" : "May need internet"} · {connector.capabilities.join(" · ")}
-              </Text>
-              {REQUESTABLE_CONNECTORS.has(connector.id) && ["not_requested", "not_granted", "denied"].includes(states[connector.id] ?? "") && (
-                <TouchableOpacity
-                  style={styles.action}
-                  onPress={() => { void allow(connector.id); }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Allow ${connector.displayName}`}
-                >
-                  <Text style={styles.actionText}>{states[connector.id] === "denied" ? "Open settings" : "Allow"}</Text>
-                </TouchableOpacity>
-              )}
-            </GlassSurface>
-          </TouchableOpacity>
-        ))}
-        <GlassSurface style={styles.privacyCard}>
-          <Text style={styles.privacyTitle}>You stay in control</Text>
-          <Text style={styles.description}>
-            Background check-ins and phone-use patterns run only if you switch them on. Beginora never sends an email, text or calendar appointment by itself. You can keep using tasks and the local model with any permission denied.
-          </Text>
-        </GlassSurface>
+        <Text style={kit.muted}>{tr("Beginora never sends a message, email or call by itself. It opens your app and you press send.", "Beginora non invia mai messaggi, email o chiamate da sola. Apre la tua app e sei tu a inviare.")}</Text>
       </ScrollView>
     </GlassScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  scroll: { flex: 1, backgroundColor: "transparent" },
-  content: { padding: spacing.lg, paddingBottom: 44, gap: spacing.md },
-  heading: { ...typography.heading, color: colors.textPrimary, marginTop: spacing.sm },
-  intro: { color: colors.textSecondary, fontSize: 15, lineHeight: 23, marginBottom: spacing.sm },
-  card: { padding: spacing.lg, borderRadius: radii.xl },
-  cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 },
-  cardTitle: { flex: 1, color: colors.textPrimary, fontSize: 17, fontWeight: "700" },
-  badge: { borderRadius: radii.full, backgroundColor: colors.accentMuted, paddingHorizontal: 10, paddingVertical: 5 },
-  badgeText: { color: colors.accent, fontSize: 12, fontWeight: "700" },
-  description: { color: colors.textSecondary, fontSize: 14, lineHeight: 21 },
-  detail: { color: colors.textPrimary, fontSize: 13, lineHeight: 19, marginTop: 8 },
-  capabilities: { color: colors.textMuted, fontSize: 11, marginTop: 10 },
-  action: { marginTop: spacing.md, alignSelf: "flex-start", minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.lg, borderRadius: radii.full, backgroundColor: colors.accent },
-  actionText: { color: colors.onAccent, fontSize: 15, fontWeight: "700" },
-  privacyCard: { padding: spacing.lg, borderRadius: radii.xl, marginTop: spacing.sm },
-  privacyTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "700", marginBottom: 6 },
-});

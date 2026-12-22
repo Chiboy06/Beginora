@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import type { Message } from "../lib/orchestrator/types";
+import { Ionicons } from "@expo/vector-icons";
 import { Markdown } from "./Markdown";
+import { reportAnswer } from "../lib/ui/report";
+import { tx } from "../lib/ui/tr";
 import { colors, radii, typography } from "../lib/theme";
 
 interface Props {
@@ -74,7 +77,7 @@ export const ChatBubble = React.memo(function ChatBubble({
               accessibilityState={{ expanded: thinkExpanded }}
             >
               <Text style={styles.thinkLabel}>
-                {thinkExpanded ? "▾ Thinking" : "▸ Thinking..."}
+                {thinkExpanded ? tx("▾ Thinking") : tx("▸ Thinking...")}
               </Text>
             </TouchableOpacity>
             {thinkExpanded && (
@@ -94,9 +97,15 @@ export const ChatBubble = React.memo(function ChatBubble({
 
         {/* Which model answered, when it was not the phone's own. */}
         {!isUser && message.modelUsed?.startsWith("online:") && (
-          <Text style={styles.toolNote} accessibilityLabel="Answered by the online model">
-            Online · {message.modelUsed.slice("online:".length)}
+          <Text style={styles.toolNote} accessibilityLabel={tx("Answered by the online model")}>
+            {tx("Online ·")} {message.modelUsed.slice("online:".length)}
           </Text>
+        )}
+
+        {!isUser && !toolCall && !!content && (
+          <TouchableOpacity onPress={reportAnswer} accessibilityRole="button" accessibilityLabel={tx("Report this answer")} style={{ alignSelf: "flex-end", minHeight: 48, minWidth: 48, alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="flag-outline" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
         )}
 
         {/* Tool badge */}
@@ -129,18 +138,18 @@ export const ChatBubble = React.memo(function ChatBubble({
               onPress={() => onResolve?.(true)}
               activeOpacity={0.7}
               accessibilityRole="button"
-              accessibilityLabel="Confirm action"
+              accessibilityLabel={tx("Confirm action")}
             >
-              <Text style={styles.confirmYesText}>Confirm</Text>
+              <Text style={styles.confirmYesText}>{tx("Confirm")}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.confirmBtn, styles.confirmNo]}
               onPress={() => onResolve?.(false)}
               activeOpacity={0.7}
               accessibilityRole="button"
-              accessibilityLabel="Cancel action"
+              accessibilityLabel={tx("Cancel action")}
             >
-              <Text style={styles.confirmNoText}>Cancel</Text>
+              <Text style={styles.confirmNoText}>{tx("Cancel")}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -157,7 +166,7 @@ export function StreamingBubble({ text }: { text: string }) {
       <View style={[styles.bubble, styles.bubbleAssistant]}>
         {thinking && (
           <View style={styles.thinkBlock}>
-            <Text style={styles.thinkLabel}>▾ Thinking</Text>
+            <Text style={styles.thinkLabel}>{tx("▾ Thinking")}</Text>
             <Text style={styles.thinkText}>{thinking}</Text>
           </View>
         )}

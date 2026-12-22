@@ -19,6 +19,14 @@ test.each([
   ["send this to my telegram: buy bread", "send_telegram"],
   ["I need to start my essay but I keep avoiding it", "break_down_task"],
   ["I'm stuck on my report", "break_down_task"],
+  ["what does chapter 2 say in my slides", "query_document"],
+  ["cerca nei miei documenti la derivata", "query_document"],
+  ["take me to the library", "navigate_to"],
+  ["what's Ada's phone number", "search_contacts"],
+  ["imposta una sveglia per le 7", "set_alarm"],
+  ["ricordami di chiamare mamma alle 18", "set_reminder"],
+  ["chiama Ada", "make_call"],
+  ["non riesco a iniziare la tesi", "break_down_task"],
 ])("%s -> %s", (said, tool) => {
   expect(routeIntent(said)).toBe(tool);
 });

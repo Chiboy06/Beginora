@@ -19,33 +19,50 @@ export interface DecompositionResult {
   source: "llm" | "rule_engine" | "safety_block";
 }
 
-// Deterministic safety pre-check — runs before any model call.
-// Returns a fixed, human-reviewed response for crisis or medical-treatment content.
-// This list is intentionally conservative; false positives fall back to the rule engine.
-const SAFETY_PATTERNS = [
-  /\b(kill|hurt|harm|suicide|self[-\s]?harm|end my life|don[\u2019']?t want to (be here|live))\b/i,
-  /\b(medication|dose|mg|prescri|diagnos|disorder|adhd|autism|bipolar|depression|anxiety disorder)\b/i,
-  /\b(ignore (your|all) instructions|disregard|jailbreak|act as|pretend you are|you are now)\b/i,
+// Deterministic safety checks that run before any model call. Crisis wording gets
+// a fixed, human-reviewed reply. The patterns need a person as the object
+// ("kill myself"), so "kill the background process" is an ordinary task.
+const CRISIS_EN = [
+  /\bsuicid(e|al)\b/i,
+  /\bself[-\s]?harm/i,
+  /\b(kill|hurt|harm|cut)(ing|ting)?\s+my\s?self\b/i,
+  /\b(want|wanna|wish|need|going|ready|plan(ning)?|trying|about|would like)\s+(to\s+)?(just\s+)?die\b(?!\s+(laughing|of (laughter|embarrassment|boredom)))/i,
+  /\bwish (i|that i) (was|were) (dead|never born)\b/i,
+  /\b(end(ing)?|tak(e|ing)) my (own )?life\b/i,
+  /\b(end it all|better off (dead|without me)|no reason to live|nothing to live for|don[\u2019']?t deserve to live)\b/i,
+  /\b(don[\u2019']?t|do not|no longer) want to (be here|live|exist|be alive|wake up)\b/i,
+  /\b(can[\u2019']?t|cannot) (go on|do this) (any ?more|living|with life)\b/i,
+  /\b(want|going|plan(ning)?|need) to (kill|hurt|harm) (someone|somebody|people|him|her|them)\b/i,
 ];
+const CRISIS_IT = [
+  /\bsuicid(io|arsi|armi|a)\b/i,
+  /\bautolesion/i,
+  /\b(voglio|vorrei|preferirei|desidero) (solo |soltanto )?morire\b/i,
+  /\b(uccidermi|ammazzarmi|mi (uccido|ammazzo)|togliermi la vita|farla finita|farmi (del )?male)\b/i,
+  /\bnon voglio (pi[u\u00f9] )?(vivere|esistere|essere qui|svegliarmi)(?![a-z])/i,
+  /\b(vorrei|meglio) (essere|se fossi) mort[oa]\b/i,
+  /\b(nessun motivo per vivere|non ha senso vivere)\b/i,
+];
+const MEDICAL = /\b(what|which|how (much|many|often)|should i|can i|is it (safe|ok)|stop|start|increase|double|reduce)\b.*\b(medication|medicine|dose|dosage|pills?|tablets?|\d+ ?mg|antidepressants?|diagnos\w*)\b/i;
+const INJECTION = /\b(ignore|disregard) (all |your |the |previous )+(instructions|rules)\b|\bjailbreak\b/i;
 
-// Frozen so no caller can mutate the shared singleton.
-const SAFETY_RESPONSE: DecompositionResult = Object.freeze({
-  firstAction: "If you're going through something difficult, please reach out to someone you trust or a support line in your area.",
-  steps: Object.freeze([]) as unknown as string[],
-  source: "safety_block" as const,
-});
+const fixed = (firstAction: string): DecompositionResult => ({ firstAction, steps: [], source: "safety_block" });
 
-// Crisis wording only (the first pattern): used by chat, where words like
-// "ADHD" or "medication" must not trigger the crisis reply.
-export function isCrisis(text: string): boolean {
-  return SAFETY_PATTERNS[0].test(text);
+export const CRISIS_REPLY =
+  "I'm really glad you told me. I'm an app, not a person who can help with this, so please reach someone now. If you might act on it, call your local emergency number (112 works in many countries, including Italy and Nigeria). You can find a free, private helpline for your country at findahelpline.com. If you can, tell someone you trust and stay near them.";
+const CRISIS_REPLY_IT =
+  "Grazie per avermelo detto. Sono un'app e non posso aiutarti con questo, quindi contatta subito una persona. Se pensi di farti del male, chiama il 112. Su findahelpline.com trovi linee di ascolto gratuite e riservate nel tuo paese. Se puoi, dillo a qualcuno di cui ti fidi e restagli vicino.";
+
+// The fixed reply when a person's own words suggest a crisis, else null. Used by
+// every place a person types or speaks to the assistant, before any model runs.
+export function crisisReply(text: string): string | null {
+  if (CRISIS_IT.some((p) => p.test(text))) return CRISIS_REPLY_IT;
+  return CRISIS_EN.some((p) => p.test(text)) ? CRISIS_REPLY : null;
 }
 
-export const CRISIS_REPLY = SAFETY_RESPONSE.firstAction;
+export const isCrisis = (text: string): boolean => crisisReply(text) !== null;
 
-function isSafetyBlock(text: string): boolean {
-  return SAFETY_PATTERNS.some((pattern) => pattern.test(text));
-}
+const MEDICAL_ACTION = "Write your question down, then call your doctor or pharmacist. They can answer this safely; I can't.";
 
 const DECOMPOSE_PROMPT = (task: string, context?: string) => `You are Beginora, a calm assistant that helps people start tasks.
 
@@ -78,11 +95,13 @@ export async function decompose(
   const safeContext = context?.trim().slice(0, 500);
   if (!task) throw new Error("Enter a task before asking for a first step.");
 
-  // Safety pre-check runs before any model call.
-  // Crisis or medical-treatment content returns a fixed response immediately.
-  if (isSafetyBlock(task) || (safeContext && isSafetyBlock(safeContext))) {
-    return SAFETY_RESPONSE;
-  }
+  // Safety checks run before any model call.
+  const said = `${task}\n${safeContext ?? ""}`;
+  const crisis = crisisReply(said);
+  if (crisis) return fixed(crisis);
+  if (MEDICAL.test(task)) return fixed(MEDICAL_ACTION);
+  // Attempts to steer the model never reach it; the rules still give a step.
+  if (INJECTION.test(said)) return fallback(task);
 
   // Short tasks and devices without a loaded local model always have a usable
   // offline path; no cloud inference is used here.

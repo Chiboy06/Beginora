@@ -5,7 +5,8 @@
 // User   -> t.me/<bot>?start=<code> Telegram sends "/start <code>" to /webhook
 // Phone  -> GET  /status           linked yet?
 // Phone  -> POST /send {text}      bot messages the user
-// Phone  -> GET  /inbox            messages the user sent the bot (then deleted)
+// Phone  -> GET  /inbox?after=<id> messages the user sent the bot; the phone's next
+//                                  call names the last id it handled, and only then are they deleted
 // Phone  -> POST /unlink           forget this device
 //
 // Env: DB (D1), BOT_TOKEN (secret), WEBHOOK_SECRET (secret), BOT_USERNAME.
@@ -16,6 +17,7 @@ const UNLINKED_TTL_MS = 24 * 60 * 60 * 1000;
 const SENDS_PER_HOUR = 30;
 const MAX_TEXT = 4000;
 const MAX_INBOX = 100;
+const MAX_PENDING_LINKS = 300;
 
 export const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -53,6 +55,9 @@ async function link(env) {
   const now = Date.now();
   // Housekeeping: devices that never finished linking.
   await env.DB.prepare("DELETE FROM devices WHERE chat_id IS NULL AND created_at < ?").bind(now - UNLINKED_TTL_MS).run();
+  // shortcut: one limit for everybody, add a per-address limit if it is ever hit in normal use.
+  const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE chat_id IS NULL AND created_at > ?").bind(now - CODE_TTL_MS).first();
+  if ((pending?.n ?? 0) >= MAX_PENDING_LINKS) return json({ error: "Too many people are connecting right now. Try again in ten minutes." }, 429);
   const id = randomToken(12);
   const secret = randomToken(24);
   const code = randomToken(24);
@@ -81,12 +86,14 @@ async function send(request, env, device) {
   return json({ ok: true });
 }
 
-async function inbox(env, device) {
+async function inbox(env, device, after) {
+  // App versions before 0.2.21 send no "after": their messages are deleted at once, as before.
+  if (after !== null) await env.DB.prepare("DELETE FROM inbox WHERE device_id = ? AND id <= ?").bind(device.id, Number(after) || 0).run();
   const rows = (await env.DB.prepare("SELECT id, text, received_at FROM inbox WHERE device_id = ? ORDER BY id LIMIT 50").bind(device.id).all()).results ?? [];
-  if (rows.length) {
+  if (rows.length && after === null) {
     await env.DB.prepare("DELETE FROM inbox WHERE device_id = ? AND id <= ?").bind(device.id, rows[rows.length - 1].id).run();
   }
-  return json({ messages: rows.map((r) => ({ text: r.text, receivedAt: r.received_at })) });
+  return json({ messages: rows.map((r) => ({ id: Number(r.id), text: r.text, receivedAt: r.received_at })) });
 }
 
 async function unlinkDevice(env, deviceId) {
@@ -147,7 +154,7 @@ async function webhook(request, env) {
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     try {
       if (request.method === "POST" && pathname === "/webhook") return await webhook(request, env);
       if (request.method === "POST" && pathname === "/link") return await link(env);
@@ -155,7 +162,7 @@ export default {
       if (!device) return json({ error: "Unknown device." }, 401);
       if (request.method === "GET" && pathname === "/status") return json({ linked: !!device.chat_id, name: device.name ?? "" });
       if (request.method === "POST" && pathname === "/send") return await send(request, env, device);
-      if (request.method === "GET" && pathname === "/inbox") return await inbox(env, device);
+      if (request.method === "GET" && pathname === "/inbox") return await inbox(env, device, searchParams.get("after"));
       if (request.method === "POST" && pathname === "/unlink") {
         await unlinkDevice(env, device.id);
         return json({ ok: true });

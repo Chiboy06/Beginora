@@ -9,6 +9,7 @@ import { useRouter } from "expo-router";
 import * as Speech from "expo-speech";
 import { useChatStore } from "../store/chat-store";
 import { prefs } from "../store/prefs";
+import { tr } from "../ui/tr";
 import { interpretVoice, nextSentences, shouldStopForAppState, toSpeech } from "./hands-free";
 import { listen, stopListening } from "./listen";
 
@@ -24,6 +25,10 @@ function toolResultMessage(raw: string | undefined): string | null {
 
 // Markdown-free text without the 320-character cut, for speaking as it streams.
 const speakable = (text: string) => toSpeech(text, 100_000);
+
+// Speak in the language chosen in Settings; English keeps the phone's own voice.
+const voice = () => (prefs.language === "it" ? { language: "it-IT" } : {});
+const say1 = (text: string) => Speech.speak(text, voice());
 
 // Greet once per app session; after that, just say it is listening.
 let greetedThisSession = false;
@@ -79,7 +84,7 @@ export function useHandsFree() {
     queuedRef.current += 1;
     setSpeaking(true);
     // onStopped: an interruption; interrupt() starts listening itself.
-    Speech.speak(text, { onDone: afterSpeech, onError: afterSpeech, onStopped: () => {} });
+    Speech.speak(text, { ...voice(), onDone: afterSpeech, onError: afterSpeech, onStopped: () => {} });
   }, [afterSpeech]);
 
   const speakThenListen = useCallback((text: string) => {
@@ -90,6 +95,8 @@ export function useHandsFree() {
 
   // Tap while Beginora is talking: stop talking and listen straight away.
   const interrupt = useCallback(() => {
+    // Also stop writing the reply, or the next thing said would be dropped.
+    useChatStore.getState().stopGenerating();
     queuedRef.current = 0;
     awaitingReplyRef.current = false;
     turnCompleteRef.current = true;
@@ -117,12 +124,12 @@ export function useHandsFree() {
       if (result.status === "cancelled") {
         // Silence: end gently instead of waiting forever.
         stop();
-        Speech.speak("I'll stop listening for now. Tap to talk again.");
+        say1(tr("I'll stop listening for now. Tap to talk again.", "Per ora smetto di ascoltare. Tocca per parlare di nuovo."));
         return;
       }
       if (result.status !== "success") {
         stop();
-        Speech.speak(result.status === "denied" ? "I need the microphone to hear you." : "Sorry, I couldn't hear that. Tap to try again.");
+        say1(result.status === "denied" ? tr("I need the microphone to hear you.", "Mi serve il microfono per sentirti.") : tr("Sorry, I couldn't hear that. Tap to try again.", "Scusa, non ho sentito. Tocca per riprovare."));
         return;
       }
       const chat = useChatStore.getState();
@@ -130,7 +137,7 @@ export function useHandsFree() {
       const intent = interpretVoice(result.text, pending !== null);
       if (intent.kind === "stop") {
         stop();
-        Speech.speak("Okay. Talk soon.");
+        say1(tr("Okay. Talk soon.", "Va bene. A presto."));
         return;
       }
       if (intent.kind === "open") {
@@ -139,13 +146,13 @@ export function useHandsFree() {
         } else {
           router.push(intent.route as never);
         }
-        speakThenListen(intent.route === "back" ? "Okay." : `Opening ${intent.label}.`);
+        speakThenListen(intent.route === "back" ? tr("Okay.", "Va bene.") : tr(`Opening ${intent.label}.`, "Apro."));
         return;
       }
       if (intent.kind === "confirm" && pending) {
         await chat.resolveConfirmation(intent.approved);
         const updated = useChatStore.getState().messages.find((m) => m.id === pending.messageId);
-        const outcome = intent.approved ? toolResultMessage(updated?.toolResult) ?? "Done." : "Okay, I won't do that.";
+        const outcome = intent.approved ? toolResultMessage(updated?.toolResult) ?? tr("Done.", "Fatto.") : tr("Okay, I won't do that.", "Va bene, non lo faccio.");
         speakThenListen(toSpeech(outcome));
         return;
       }
@@ -153,7 +160,12 @@ export function useHandsFree() {
       turnCompleteRef.current = false;
       spokenUpToRef.current = 0;
       spokenTextRef.current = "";
-      void chat.sendMessage(intent.kind === "message" ? intent.text : result.text);
+      await chat.sendMessage(intent.kind === "message" ? intent.text : result.text).catch(() => {});
+      // An error leaves no reply to speak: say so instead of waiting for ever.
+      if (activeRef.current && awaitingReplyRef.current && useChatStore.getState().messages.at(-1)?.role !== "assistant") {
+        stop();
+        say1(tr("Sorry, that didn't work. Tap to try again.", "Scusa, non ha funzionato. Tocca per riprovare."));
+      }
     })();
     };
   });
@@ -175,7 +187,7 @@ export function useHandsFree() {
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
     awaitingReplyRef.current = false;
-    const ask = pendingConfirmation?.messageId === last.id ? " Should I go ahead? Say yes or no." : "";
+    const ask = pendingConfirmation?.messageId === last.id ? tr(" Should I go ahead? Say yes or no.", " Procedo? Di' sì o no.") : "";
     const full = speakable(last.content);
     let rest: string;
     if (spokenUpToRef.current === 0) rest = toSpeech(last.content);
@@ -193,7 +205,7 @@ export function useHandsFree() {
     activeRef.current = true;
     setActive(true);
     const name = prefs.userName;
-    speakThenListen(greetedThisSession ? "I'm listening." : `Hi${name ? `, ${name}` : ""}.`);
+    speakThenListen(greetedThisSession ? tr("I'm listening.", "Ti ascolto.") : `${tr("Hi", "Ciao")}${name ? `, ${name}` : ""}.`);
     greetedThisSession = true;
   }, [speakThenListen]);
 

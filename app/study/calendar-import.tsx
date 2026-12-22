@@ -12,7 +12,10 @@ import { refreshStudyAlerts } from "../../lib/study/alerts";
 import { pad, toDateKey } from "../../lib/study/recurrence";
 import { prefs } from "../../lib/store/prefs";
 import { DEFAULT_ALERTS, type Course } from "../../lib/study/types";
+import { locale, tx } from "../../lib/ui/tr";
 import { colors, spacing, typography } from "../../lib/theme";
+
+const seriesId = (e: PhoneEvent) => `${e.id.split("@")[0]}@*`;
 
 const hm = (ms: number) => {
   const d = new Date(ms);
@@ -37,8 +40,9 @@ export default function CalendarImportScreen() {
     })().catch(() => setEvents([]));
   }, []);
 
-  const mark = (e: PhoneEvent) => {
-    const next = [...done, e.id];
+  // A weekly class covers every repeat of the event, so the whole series is done.
+  const mark = (e: PhoneEvent, series = false) => {
+    const next = [...done, series ? seriesId(e) : e.id];
     markImported(next);
     setDone(next);
   };
@@ -57,13 +61,13 @@ export default function CalendarImportScreen() {
         startDate: toDateKey(new Date(e.startMs)), rules: [{ days: [day], start: hm(e.startMs), end: hm(e.endMs) }],
       }),
     );
-    mark(e);
+    mark(e, true);
     void refreshStudyAlerts().catch(() => 0);
   };
 
   const asExam = async (e: PhoneEvent) => {
     const c = courseOf(e);
-    if (!c) return Alert.alert("Exam", "Pick the course this exam is for first.");
+    if (!c) return Alert.alert(tx("Exam"), tx("Pick the course this exam is for first."));
     await saveCourse({ ...c, examAt: e.startMs, location: c.location ?? e.location });
     setCourses(await getCourses());
     mark(e);
@@ -83,21 +87,21 @@ export default function CalendarImportScreen() {
     void refreshStudyAlerts().catch(() => 0);
   };
 
-  const shown = (events ?? []).filter((e) => !e.allDay && !done.includes(e.id));
+  const shown = (events ?? []).filter((e) => !e.allDay && !done.includes(e.id) && !done.includes(seriesId(e)));
 
   return (
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]}>
-        <Text style={kit.muted}>Events from your phone and Google calendars for the next 60 days. Turn one into a weekly class, an exam date or a study block.</Text>
-        {events === null && <Text style={kit.muted}>Reading your calendar…</Text>}
-        {events !== null && shown.length === 0 && <Text style={kit.muted}>Nothing to import. If you expected events, allow calendar access for Beginora in the phone's settings.</Text>}
+        <Text style={kit.muted}>{tx("Events from your phone and Google calendars for the next 60 days. Turn one into a weekly class, an exam date or a study block.")}</Text>
+        {events === null && <Text style={kit.muted}>{tx("Reading your calendar…")}</Text>}
+        {events !== null && shown.length === 0 && <Text style={kit.muted}>{tx("Nothing to import. If you expected events, allow calendar access for Beginora in the phone's settings.")}</Text>}
         {shown.map((e) => {
           const c = courseOf(e);
           return (
             <Card key={e.id} style={{ gap: spacing.xs }}>
               <Text style={styles.title}>{e.title}</Text>
               <Text style={kit.muted}>
-                {`${new Date(e.startMs).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, ${hm(e.startMs)}–${hm(e.endMs)}${e.location ? ` · ${e.location}` : ""}`}
+                {`${new Date(e.startMs).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" })}, ${hm(e.startMs)}–${hm(e.endMs)}${e.location ? ` · ${e.location}` : ""}`}
               </Text>
               {courses.length > 0 && (
                 <View style={kit.chips}>
@@ -107,9 +111,9 @@ export default function CalendarImportScreen() {
                 </View>
               )}
               <View style={kit.chips}>
-                <Button label="Weekly class" kind="secondary" onPress={() => void asClass(e)} />
-                <Button label="Exam" kind="secondary" onPress={() => void asExam(e)} />
-                <Button label="Study block" kind="secondary" onPress={() => void asStudy(e)} />
+                <Button label={tx("Weekly class")} kind="secondary" onPress={() => void asClass(e)} />
+                <Button label={tx("Exam")} kind="secondary" onPress={() => void asExam(e)} />
+                <Button label={tx("Study block")} kind="secondary" onPress={() => void asStudy(e)} />
               </View>
             </Card>
           );

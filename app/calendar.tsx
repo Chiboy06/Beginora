@@ -21,6 +21,7 @@ import {
   type AppointmentReminderRecord,
   type AppointmentReminderLead,
 } from "../lib/native/appointment-reminders";
+import { tx } from "../lib/ui/tr";
 import { colors, radii, spacing, typography } from "../lib/theme";
 
 function eventKey(event: UpcomingCalendarEvent): string {
@@ -53,18 +54,18 @@ export default function CalendarPreparationScreen() {
       ] as const));
       setReminders(Object.fromEntries(saved));
       if (result.events.length === 0) {
-        setMessage("No upcoming appointments were found in the next 30 days. You can add one or keep working on tasks.");
+        setMessage(tx("No upcoming appointments were found in the next 30 days. You can add one or keep working on tasks."));
       }
     } catch {
       setEvents([]);
-      setMessage("I couldn’t read your calendar just now. You can still add a task manually.");
+      setMessage(tx("I couldn’t read your calendar just now. You can still add a task manually."));
     } finally {
       setLoading(false);
     }
   };
 
   const prepareForEvent = (event: UpcomingCalendarEvent) => {
-    const when = event.allDay ? "All-day event" : new Date(event.start).toLocaleString();
+    const when = event.allDay ? tx("All-day event") : new Date(event.start).toLocaleString();
     router.push({
       pathname: "/task/new",
       params: {
@@ -106,23 +107,23 @@ export default function CalendarPreparationScreen() {
 
   const confirmCancelReminder = (event: UpcomingCalendarEvent) => {
     Alert.alert(
-      "Cancel appointment reminder?",
-      "This cancels the local notification on this device. It does not change the calendar event.",
+      tx("Cancel appointment reminder?"),
+      tx("This cancels the local notification on this device. It does not change the calendar event."),
       [
-        { text: "Keep reminder", style: "cancel" },
-        { text: "Cancel reminder", style: "destructive", onPress: () => void cancelReminder(event) },
+        { text: tx("Keep reminder"), style: "cancel" },
+        { text: tx("Cancel reminder"), style: "destructive", onPress: () => void cancelReminder(event) },
       ],
     );
   };
 
   const chooseReminder = (event: UpcomingCalendarEvent) => {
     Alert.alert(
-      "One appointment reminder",
-      "Choose a quiet local notification. Nothing is sent to a service.",
+      tx("One appointment reminder"),
+      tx("Choose a quiet local notification. Nothing is sent to a service."),
       [
-        { text: "15 minutes before", onPress: () => void scheduleReminder(event, 15) },
-        { text: "1 hour before", onPress: () => void scheduleReminder(event, 60) },
-        { text: "Cancel", style: "cancel" },
+        { text: tx("15 minutes before"), onPress: () => void scheduleReminder(event, 15) },
+        { text: tx("1 hour before"), onPress: () => void scheduleReminder(event, 60) },
+        { text: tx("Cancel"), style: "cancel" },
       ],
     );
   };
@@ -130,15 +131,15 @@ export default function CalendarPreparationScreen() {
   return (
     <GlassScreen>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>Your schedule, on your device</Text>
-        <Text style={styles.heading}>Appointments & prep</Text>
+        <Text style={styles.eyebrow}>{tx("Your schedule, on your device")}</Text>
+        <Text style={styles.heading}>{tx("Appointments & prep")}</Text>
         <Text style={styles.body}>
-          Review up to 12 events in the next 30 days. Calendar access is requested only when you tap below; Beginora uses only the event details shown here.
+          {tx("Review up to 12 events in the next 30 days. Calendar access is requested only when you tap below; Beginora uses only the event details shown here.")}
         </Text>
 
         {!reviewed && (
           <TouchableOpacity style={styles.primaryButton} onPress={handleReviewCalendar} disabled={loading} accessibilityRole="button">
-            <Text style={styles.primaryText}>Review my appointments</Text>
+            <Text style={styles.primaryText}>{tx("Review my appointments")}</Text>
           </TouchableOpacity>
         )}
         {loading && <ActivityIndicator style={styles.loader} color={colors.accent} />}
@@ -151,19 +152,19 @@ export default function CalendarPreparationScreen() {
           const reminderIsCurrent = reminder !== null && !reminderIsStale;
           return (
             <GlassSurface key={key} style={styles.eventCard}>
-              <Text style={styles.eventLabel}>{event.allDay ? "ALL DAY" : "UPCOMING APPOINTMENT"}</Text>
+              <Text style={styles.eventLabel}>{event.allDay ? tx("ALL DAY") : tx("UPCOMING APPOINTMENT")}</Text>
               <Text style={styles.eventTitle}>{event.title}</Text>
-              <Text style={styles.eventTime}>{event.allDay ? "All day" : new Date(event.start).toLocaleString()}</Text>
+              <Text style={styles.eventTime}>{event.allDay ? tx("All day") : new Date(event.start).toLocaleString()}</Text>
               {!!event.location && <Text style={styles.eventLocation}>{event.location}</Text>}
-              {reminderIsCurrent && <Text style={styles.reminderStatus}>A reminder is set for this appointment.</Text>}
+              {reminderIsCurrent && <Text style={styles.reminderStatus}>{tx("A reminder is set for this appointment.")}</Text>}
               {reminderIsStale && (
                 <Text style={styles.staleReminderStatus} accessibilityRole="text">
-                  This event’s start time changed. The saved reminder is for {new Date(reminder.startAt).toLocaleString()} and may still alert then.
+                  {tx("This event’s start time changed. The saved reminder is for")} {new Date(reminder.startAt).toLocaleString()} {tx("and may still alert then.")}
                 </Text>
               )}
               <View style={styles.actions}>
                 <TouchableOpacity style={styles.secondaryButton} onPress={() => prepareForEvent(event)} accessibilityRole="button">
-                  <Text style={styles.secondaryText}>Prepare</Text>
+                  <Text style={styles.secondaryText}>{tx("Prepare")}</Text>
                 </TouchableOpacity>
                 {!event.allDay && (
                   <TouchableOpacity
@@ -173,7 +174,7 @@ export default function CalendarPreparationScreen() {
                     accessibilityRole="button"
                   >
                     <Text style={styles.reminderText}>
-                      {busyKey === key ? "Updating…" : reminderIsCurrent ? "Reminder set" : reminderIsStale ? "Replace reminder" : "Set reminder"}
+                      {busyKey === key ? tx("Updating…") : reminderIsCurrent ? tx("Reminder set") : reminderIsStale ? tx("Replace reminder") : tx("Set reminder")}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -183,9 +184,9 @@ export default function CalendarPreparationScreen() {
                     onPress={() => confirmCancelReminder(event)}
                     disabled={busyKey === key}
                     accessibilityRole="button"
-                    accessibilityLabel={reminderIsStale ? "Cancel stale appointment reminder" : "Cancel appointment reminder"}
+                    accessibilityLabel={reminderIsStale ? tx("Cancel stale appointment reminder") : tx("Cancel appointment reminder")}
                   >
-                    <Text style={styles.cancelReminderText}>Cancel</Text>
+                    <Text style={styles.cancelReminderText}>{tx("Cancel")}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -194,20 +195,20 @@ export default function CalendarPreparationScreen() {
         })}
 
         <GlassSurface style={styles.addCard}>
-          <Text style={styles.addTitle}>Need to add an appointment?</Text>
+          <Text style={styles.addTitle}>{tx("Need to add an appointment?")}</Text>
           <Text style={styles.bodySmall}>
-            Beginora can prepare an event in your device calendar. Your calendar account may sync an event you save. It cannot book with a clinic or provider; use their official booking flow for that.
+            {tx("Beginora can prepare an event in your device calendar. Your calendar account may sync an event you save. It cannot book with a clinic or provider; use their official booking flow for that.")}
           </Text>
           <TouchableOpacity style={styles.primaryButton} onPress={() => router.push("/appointment/new")} accessibilityRole="button">
-            <Text style={styles.primaryText}>Add to device calendar</Text>
+            <Text style={styles.primaryText}>{tx("Add to device calendar")}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.secondaryButtonWide} onPress={() => router.push("/task/new")} accessibilityRole="button">
-            <Text style={styles.secondaryText}>Add a task manually instead</Text>
+            <Text style={styles.secondaryText}>{tx("Add a task manually instead")}</Text>
           </TouchableOpacity>
         </GlassSurface>
 
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton} accessibilityRole="button">
-          <Text style={styles.backText}>Back</Text>
+          <Text style={styles.backText}>{tx("Back")}</Text>
         </TouchableOpacity>
       </ScrollView>
     </GlassScreen>

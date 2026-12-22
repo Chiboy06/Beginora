@@ -9,6 +9,7 @@ import { GlassScreen } from "../components/GlassSurface";
 import { prefs } from "../lib/store/prefs";
 import { relayStatus, relayUnlink, relayUrl, relaySend, startRelayLink } from "../lib/telegram/relay-client";
 import { startTelegramBot, stopTelegramBot } from "../lib/telegram/telegram-runner";
+import { tx } from "../lib/ui/tr";
 import { colors, spacing } from "../lib/theme";
 
 export default function TelegramScreen() {
@@ -72,7 +73,7 @@ export default function TelegramScreen() {
       setWaiting(true);
       await Linking.openURL(link);
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : "Could not start connecting." });
+      setMessage({ ok: false, text: err instanceof Error ? err.message : tx("Could not start connecting.") });
     } finally {
       setBusy(false);
     }
@@ -85,16 +86,16 @@ export default function TelegramScreen() {
     setLinked(false);
     setName("");
     setBusy(false);
-    setMessage({ ok: true, text: "Disconnected. Messages waiting on the relay were deleted." });
+    setMessage({ ok: true, text: tx("Disconnected. Messages waiting on the relay were deleted.") });
   };
 
   const test = async () => {
     setBusy(true);
     try {
-      await relaySend("Hello from Beginora. This chat is connected.");
-      setMessage({ ok: true, text: "Sent. Check Telegram." });
+      await relaySend(tx("Hello from Beginora. This chat is connected."));
+      setMessage({ ok: true, text: tx("Sent. Check Telegram.") });
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : "Not sent." });
+      setMessage({ ok: false, text: err instanceof Error ? err.message : tx("Not sent.") });
       setLinked(prefs.telegramRelayLinked);
     } finally {
       setBusy(false);
@@ -105,19 +106,19 @@ export default function TelegramScreen() {
     <GlassScreen>
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.md }]}>
         <Text style={kit.sub}>
-          Get reminders and task summaries in Telegram, and reply to Beginora from there. Useful on a basic data plan: Telegram works on slow connections.
+          {tx("Get reminders and task summaries in Telegram, and reply to Beginora from there. Useful on a basic data plan: Telegram works on slow connections.")}
         </Text>
 
         {!available ? (
           <Card style={{ gap: spacing.sm }}>
-            <Text style={kit.body}>The shared Beginora bot is not set up in this build.</Text>
-            <Text style={kit.muted}>You can still use your own bot: Settings &gt; Telegram &gt; Use my own bot. The developer guide for the shared bot is docs/TELEGRAM_RELAY_GUIDE.md.</Text>
+            <Text style={kit.body}>{tx("The shared Beginora bot is not set up in this build.")}</Text>
+            <Text style={kit.muted}>{tx("You can still use your own bot: Settings > Advanced > My own Telegram bot.")}</Text>
           </Card>
         ) : linked ? (
           <Card style={{ gap: spacing.md }}>
-            <Text style={[kit.body, { color: colors.success, fontWeight: "700" }]}>Connected{name ? ` as ${name}` : ""}.</Text>
+            <Text style={[kit.body, { color: colors.success, fontWeight: "700" }]}>{tx("Connected")}{name ? tx(" as {0}", name) : ""}.</Text>
             <View style={kit.switchRow}>
-              <Text style={kit.switchLabel}>Answer my Telegram messages (/next, /add, /stuck, /done)</Text>
+              <Text style={kit.switchLabel}>{tx("Answer my Telegram messages (/next, /add, /stuck, /done)")}</Text>
               <Switch
                 value={twoWay}
                 onValueChange={(v) => {
@@ -126,28 +127,28 @@ export default function TelegramScreen() {
                   if (v) void startTelegramBot(); else stopTelegramBot();
                 }}
                 trackColor={{ true: colors.accent, false: colors.border }}
-                accessibilityLabel="Answer my Telegram messages"
+                accessibilityLabel={tx("Answer my Telegram messages")}
               />
             </View>
-            <Button label="Send a test message" kind="secondary" onPress={test} disabled={busy} />
-            <Button label="Disconnect" kind="danger" onPress={disconnect} disabled={busy} />
+            <Button label={tx("Send a test message")} kind="secondary" onPress={test} disabled={busy} />
+            <Button label={tx("Disconnect")} kind="danger" onPress={disconnect} disabled={busy} />
           </Card>
         ) : (
           <Card style={{ gap: spacing.md }}>
-            <Text style={kit.body}>1. Tap Connect. Telegram opens the Beginora bot.</Text>
-            <Text style={kit.body}>2. Tap Start in Telegram.</Text>
-            <Text style={kit.body}>3. Come back here. It connects by itself.</Text>
-            <Button label={waiting ? "Waiting for Telegram…" : "Connect"} icon="paper-plane" onPress={connect} disabled={busy || waiting} />
+            <Text style={kit.body}>{tx("1. Tap Connect. Telegram opens the Beginora bot.")}</Text>
+            <Text style={kit.body}>{tx("2. Tap Start in Telegram.")}</Text>
+            <Text style={kit.body}>{tx("3. Come back here. It connects by itself.")}</Text>
+            <Button label={waiting ? tx("Waiting for Telegram…") : tx("Connect")} icon="paper-plane" onPress={connect} disabled={busy || waiting} />
             {waiting && <ActivityIndicator color={colors.accent} />}
-            {waiting && <Button label="I tapped Start, check now" kind="quiet" onPress={() => void check()} />}
+            {waiting && <Button label={tx("I tapped Start, check now")} kind="quiet" onPress={() => void check()} />}
           </Card>
         )}
 
         {message && <Text style={{ color: message.ok ? colors.success : colors.error }} accessibilityLiveRegion="polite">{message.text}</Text>}
 
-        <SectionTitle>Privacy</SectionTitle>
+        <SectionTitle>{tx("Privacy")}</SectionTitle>
         <Text style={kit.muted}>
-          Telegram and the Beginora relay can read these messages; Telegram bot chats are not end-to-end encrypted. The relay keeps your messages only until this phone collects them, and never longer than 24 hours. Send /stop in Telegram to disconnect at any time.
+          {tx("Telegram and the Beginora relay can read these messages; Telegram bot chats are not end-to-end encrypted. The relay keeps your messages only until this phone collects them, and never longer than 24 hours. Send /stop in Telegram to disconnect at any time.")}
         </Text>
       </ScrollView>
     </GlassScreen>

@@ -8,6 +8,7 @@
 
 import * as FileSystem from "expo-file-system/legacy";
 import JSZip from "jszip";
+import * as NativePdf from "expo-pdf-text-extract";
 import {
   classifyDocument,
   base64ToBytes,
@@ -59,30 +60,37 @@ async function ensurePdfWorker(pdfjs: typeof import("pdfjs-dist/legacy/build/pdf
   pdfWorkerReady = true;
 }
 
-async function parsePdf(uri: string): Promise<string[]> {
-  try {
-    const b64 = await FileSystem.readAsStringAsync(uri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    const data = base64ToBytes(b64);
+// A file opened for reading one page at a time (0-based).
+export interface PageSource {
+  total: number;
+  page(index: number): Promise<string>;
+  close(): Promise<void>;
+}
 
-    // Install DOM polyfills BEFORE importing pdfjs — it reads browser globals at
-    // module-load time and would otherwise throw uncatchably under Hermes.
-    installPdfPolyfills();
+// The phone's own reader works off the JS thread, so the app stays usable.
+async function openPdfNative(uri: string): Promise<PageSource> {
+  const total = await NativePdf.getPageCount(uri);
+  return { total, page: async (i) => (await NativePdf.extractTextFromPage(uri, i + 1)).trim(), close: async () => {} };
+}
 
-    // Lazy-load pdfjs so its bulk + Hermes quirks never touch app boot.
-    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    await ensurePdfWorker(pdfjs);
+async function openPdfJs(uri: string): Promise<PageSource> {
+  const b64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+  const data = base64ToBytes(b64);
 
-    const loadingTask = pdfjs.getDocument({
-      data,
-      useSystemFonts: false,
-      disableFontFace: true,
-    });
-    const pdf = await loadingTask.promise;
-    const pages: string[] = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
+  // Install DOM polyfills BEFORE importing pdfjs — it reads browser globals at
+  // module-load time and would otherwise throw uncatchably under Hermes.
+  installPdfPolyfills();
+
+  // Lazy-load pdfjs so its bulk + Hermes quirks never touch app boot.
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  await ensurePdfWorker(pdfjs);
+
+  const loadingTask = pdfjs.getDocument({ data, useSystemFonts: false, disableFontFace: true });
+  const pdf = await loadingTask.promise;
+  return {
+    total: pdf.numPages,
+    page: async (i) => {
+      const page = await pdf.getPage(i + 1);
       const content = await page.getTextContent();
       // Preserve line breaks (hasEOL) so the chunker sees paragraph structure.
       let line = "";
@@ -91,12 +99,23 @@ async function parsePdf(uri: string): Promise<string[]> {
         if (it.hasEOL) line += "\n";
         else line += " ";
       }
-      pages.push(line.trim());
-    }
-    return pages;
-  } catch (err) {
-    if (err instanceof DocumentParseError) throw err;
-    throw new DocumentParseError(err);
+      page.cleanup();
+      return line.trim();
+    },
+    close: async () => {
+      await loadingTask.destroy();
+    },
+  };
+}
+
+async function openPdf(uri: string): Promise<PageSource> {
+  if (!NativePdf.isAvailable()) return openPdfJs(uri);
+  try {
+    return await openPdfNative(uri);
+  } catch (e) {
+    // A password stops both readers; for anything else pdfjs may still cope.
+    if (/PASSWORD/.test(String((e as { code?: string }).code))) throw e;
+    return openPdfJs(uri);
   }
 }
 
@@ -127,26 +146,24 @@ async function parsePptx(uri: string): Promise<string[]> {
   }
 }
 
-// Text of a document page by page: PDF pages, PowerPoint slides, or a single
+const inMemory = (pages: string[]): PageSource => ({ total: pages.length, page: async (i) => pages[i], close: async () => {} });
+
+// Opens a document page by page: PDF pages, PowerPoint slides, or a single
 // page for TXT, MD and DOCX. Throws UnsupportedDocumentError for unknown types,
 // or a DocumentParseError when the file can't be read.
-export async function parsePages(
-  uri: string,
-  filename: string,
-  mime?: string | null,
-): Promise<string[]> {
+export async function openPages(uri: string, filename: string, mime?: string | null): Promise<PageSource> {
   const kind = classifyDocument(filename, mime);
   if (!kind) throw new UnsupportedDocumentError(filename.split(".").pop() ?? "");
   switch (kind) {
     case "txt":
     case "md":
-      return [(await FileSystem.readAsStringAsync(uri)).trim()];
+      return inMemory([(await FileSystem.readAsStringAsync(uri)).trim()]);
     case "docx":
-      return [await parseDocx(uri)];
-    case "pdf":
-      return parsePdf(uri);
+      return inMemory([await parseDocx(uri)]);
     case "pptx":
-      return parsePptx(uri);
+      return inMemory(await parsePptx(uri));
+    case "pdf":
+      return openPdf(uri);
   }
 }
 
@@ -156,5 +173,12 @@ export async function parseDocument(
   filename: string,
   mime?: string | null,
 ): Promise<string> {
-  return (await parsePages(uri, filename, mime)).map((p) => p.trim()).filter(Boolean).join("\n\n");
+  const file = await openPages(uri, filename, mime);
+  try {
+    const pages: string[] = [];
+    for (let i = 0; i < file.total; i++) pages.push((await file.page(i)).trim());
+    return pages.filter(Boolean).join("\n\n");
+  } finally {
+    await file.close();
+  }
 }

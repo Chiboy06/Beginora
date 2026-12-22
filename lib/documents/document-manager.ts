@@ -1,154 +1,87 @@
-// Document ingestion pipeline: parse → chunk → embed (batched, with progress) →
-// store. Chunks + embeddings are self-sufficient for retrieval; Study course
-// files also keep the original so it can be opened. Requires an embedding model
-// (Nomic, MiniLM or similar) to be installed.
+// Text to searchable passages: chunk, embed (when a search model is installed)
+// and store; re-indexing after the search model changes. Files are read by
+// importer.ts, which saves the text first.
 
 import * as FileSystem from "expo-file-system/legacy";
 import { v4 as uuid } from "uuid";
-import { parsePages } from "./parsers";
 import { chunkText, estimateTokens } from "./chunker";
 import { embed, embedModelName, embedPrefixes } from "../llm/embed-engine";
 import {
   saveDocumentWithChunks,
-  type NewChunk,
   getDocuments,
   getDocumentChunkTexts,
+  getUnembeddedDocuments,
   replaceEmbeddings,
   deleteDocument as dbDeleteDocument,
   type DocumentRecord,
 } from "../storage/database";
 
-export interface IndexProgress {
-  phase: "parsing" | "embedding" | "saving";
-  done: number;
-  total: number;
-}
-
 // Embed this many chunks per llama.rn round-trip.
 const EMBED_BATCH = 8;
 
-export class EmptyDocumentError extends Error {
-  constructor() {
-    super("No readable text was found in this document.");
-    this.name = "EmptyDocumentError";
-  }
+// Stores text as a document's chunks and embeds them when a search model is
+// installed. Re-indexing an existing id replaces its chunks (Study notes, which
+// change). Files go through importer.ts instead.
+export async function indexText(
+  text: string,
+  doc: { id: string; filename: string; mime: string; courseId: string },
+): Promise<void> {
+  const chunks = chunkText(text);
+  if (!chunks.length) return;
+  const model = await embedModelName().catch(() => null);
+  const vectors = model ? await embedTexts(chunks.map((c) => embedPrefixes(model).doc + c.text)) : null;
+  await saveDocumentWithChunks(
+    { id: doc.id, filename: doc.filename, mime: doc.mime, sizeBytes: text.length, chunkCount: chunks.length, createdAt: Date.now(), embedModel: model, courseId: doc.courseId, fileUri: null },
+    chunks.map((c, i) => ({
+      id: uuid(), documentId: doc.id, ordinal: c.ordinal, page: null, text: c.text, tokenCount: estimateTokens(c.text), embedding: vectors?.[i] ?? null,
+    })),
+  );
 }
 
-export interface IndexOptions {
-  // Ties the document to a Study course; null keeps it a general document.
-  courseId?: string | null;
-  // Keep a copy of the original file so it can be opened later (Study reader).
-  keepFile?: boolean;
+async function embedTexts(texts: string[], onProgress?: (done: number) => void): Promise<Float32Array[]> {
+  const out: Float32Array[] = [];
+  for (let i = 0; i < texts.length; i += EMBED_BATCH) {
+    out.push(...(await embed(texts.slice(i, i + EMBED_BATCH))));
+    onProgress?.(out.length);
+  }
+  return out;
 }
 
-// Where kept course files live. Backups include this folder.
-export const STUDY_FILES_DIR = `${FileSystem.documentDirectory}study-files/`;
-
-export async function importAndIndexDocument(
-  sourceUri: string,
-  filename: string,
-  mime: string | null,
-  sizeBytes: number,
-  onProgress?: (p: IndexProgress) => void,
-  options: IndexOptions = {},
-): Promise<DocumentRecord> {
-  onProgress?.({ phase: "parsing", done: 0, total: 1 });
-  const pages = await parsePages(sourceUri, filename, mime);
-  const docId = uuid();
-  let fileUri: string | null = null;
-  if (options.keepFile) {
-    await FileSystem.makeDirectoryAsync(STUDY_FILES_DIR, { intermediates: true }).catch(() => {});
-    const ext = filename.includes(".") ? filename.slice(filename.lastIndexOf(".")).toLowerCase() : "";
-    fileUri = `${STUDY_FILES_DIR}${docId}${ext}`;
-    await FileSystem.copyAsync({ from: sourceUri, to: fileUri });
-  }
-  try {
-    return await indexPages(pages, { id: docId, filename, mime, sizeBytes, courseId: options.courseId ?? null, fileUri }, onProgress);
-  } catch (err) {
-    if (fileUri) await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
-    throw err;
-  }
-}
-
-// Chunks each page on its own so every chunk knows its page (PDF page or
-// slide), embeds them and stores the document. Re-indexing an existing id
-// replaces its chunks (used for Study notes, which change).
-export async function indexPages(
-  pages: string[],
-  doc: { id: string; filename: string; mime: string | null; sizeBytes: number; courseId: string | null; fileUri: string | null },
-  onProgress?: (p: IndexProgress) => void,
-): Promise<DocumentRecord> {
-  const paged = pages.length > 1;
-  const chunks: { ordinal: number; page: number | null; text: string }[] = [];
-  pages.forEach((text, i) => {
-    for (const c of chunkText(text)) chunks.push({ ordinal: chunks.length, page: paged ? i + 1 : null, text: c.text });
-  });
-  if (chunks.length === 0) throw new EmptyDocumentError();
-
-  const model = await embedModelName();
+async function embedDocument(id: string, model: string, onProgress?: (done: number, total: number) => void): Promise<void> {
+  const chunks = await getDocumentChunkTexts(id);
   const prefix = embedPrefixes(model).doc;
-  const stored: NewChunk[] = [];
+  const vectors = await embedTexts(chunks.map((c) => prefix + c.text), (done) => onProgress?.(done, chunks.length));
+  await replaceEmbeddings(id, model, chunks.map((c, i) => ({ id: c.id, embedding: vectors[i] })));
+}
 
-  for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
-    const batch = chunks.slice(i, i + EMBED_BATCH);
-    const vecs = await embed(batch.map((c) => prefix + c.text));
-    batch.forEach((c, j) => {
-      stored.push({
-        id: uuid(),
-        documentId: doc.id,
-        ordinal: c.ordinal,
-        page: c.page,
-        text: c.text,
-        tokenCount: estimateTokens(c.text),
-        embedding: vecs[j],
-      });
-    });
-    onProgress?.({
-      phase: "embedding",
-      done: Math.min(i + EMBED_BATCH, chunks.length),
-      total: chunks.length,
-    });
+// Indexes files and notes that were added before a search model was installed.
+export async function embedMissing(onProgress: (id: string, done: number, total: number) => void): Promise<void> {
+  const model = await embedModelName().catch(() => null);
+  if (!model) return; // word search still works
+  for (const id of await getUnembeddedDocuments()) {
+    try {
+      await embedDocument(id, model, (done, total) => onProgress(id, done, total));
+    } catch (e) {
+      console.warn("Indexing skipped:", e);
+    }
   }
-
-  onProgress?.({ phase: "saving", done: 0, total: 1 });
-  const record: DocumentRecord = {
-    id: doc.id,
-    filename: doc.filename,
-    mime: doc.mime,
-    sizeBytes: doc.sizeBytes,
-    chunkCount: stored.length,
-    createdAt: Date.now(),
-    embedModel: model,
-    courseId: doc.courseId,
-    fileUri: doc.fileUri,
-  };
-  await saveDocumentWithChunks(record, stored);
-  return record;
 }
 
 // Documents whose vectors came from a different embedding model than the one
 // installed now. Legacy rows (null) are included: their model is unknown.
 export async function staleDocuments(): Promise<DocumentRecord[]> {
   const model = await embedModelName();
-  return (await getDocuments()).filter((d) => d.embedModel !== model);
+  return (await getDocuments()).filter((d) => d.embedModel !== model && d.state === "ready");
 }
 
 // Re-embeds the stored chunk text with the current model; the original file is
 // not needed. One document at a time so a failure keeps earlier ones done.
 export async function reindexDocuments(onProgress?: (done: number, total: number) => void): Promise<number> {
   const model = await embedModelName();
-  const prefix = embedPrefixes(model).doc;
   const stale = await staleDocuments();
   for (let i = 0; i < stale.length; i++) {
     onProgress?.(i, stale.length);
-    const chunks = await getDocumentChunkTexts(stale[i].id);
-    const vectors: { id: string; embedding: Float32Array }[] = [];
-    for (let j = 0; j < chunks.length; j += EMBED_BATCH) {
-      const batch = chunks.slice(j, j + EMBED_BATCH);
-      const vecs = await embed(batch.map((c) => prefix + c.text));
-      batch.forEach((c, k) => vectors.push({ id: c.id, embedding: vecs[k] }));
-    }
-    await replaceEmbeddings(stale[i].id, model, vectors);
+    await embedDocument(stale[i].id, model);
   }
   onProgress?.(stale.length, stale.length);
   return stale.length;
