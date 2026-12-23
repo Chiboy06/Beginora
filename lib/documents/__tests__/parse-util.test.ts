@@ -1,6 +1,7 @@
 import {
   classifyDocument,
   docxXmlToText,
+  slideXmlToText,
   base64ToBytes,
   decodeXmlEntities,
 } from "../parse-util";
@@ -62,4 +63,16 @@ describe("base64ToBytes", () => {
     expect(Array.from(base64ToBytes("TQ=="))).toEqual([77]);
     expect(Array.from(base64ToBytes("TWE="))).toEqual([77, 97]);
   });
+});
+
+test("Word and PowerPoint equations are kept as LaTeX", () => {
+  const eq = '<m:oMath><m:sSub><m:sSubPr><m:ctrlPr/></m:sSubPr><m:e><m:r><w:rPr><w:i/></w:rPr><m:t>λ</m:t></m:r></m:e><m:sub><m:r><m:t>g</m:t></m:r></m:sub></m:sSub><m:r><m:t>=</m:t></m:r><m:f><m:fPr><m:ctrlPr/></m:fPr><m:num><m:r><m:t>c</m:t></m:r></m:num><m:den><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:r><m:t>f</m:t></m:r></m:e></m:rad></m:den></m:f></m:oMath>';
+  const tex = "${λ}_{g}=\\frac{c}{\\sqrt{f}}$";
+  expect(docxXmlToText(`<w:p><w:r><w:t>Guide: </w:t></w:r>${eq}</w:p>`)).toBe(`Guide: ${tex}`);
+  expect(slideXmlToText(`<a:p><a:r><a:t>Guide: </a:t></a:r><a14:m><m:oMathPara>${eq}</m:oMathPara></a14:m></a:p>`)).toBe(`Guide: ${tex}`);
+});
+
+test("an integral keeps its sign and limits", () => {
+  const eq = '<m:oMath><m:nary><m:naryPr><m:chr m:val="∮"/></m:naryPr><m:sub><m:r><m:t>S</m:t></m:r></m:sub><m:sup/><m:e><m:r><m:t>D</m:t></m:r></m:e></m:nary></m:oMath>';
+  expect(docxXmlToText(eq)).toBe("$∮_{S}^{} D$");
 });

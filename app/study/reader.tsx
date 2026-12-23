@@ -15,6 +15,7 @@ import { getDocumentChunks, getDocuments, type DocumentRecord } from "../../lib/
 import { joinChunks } from "../../lib/documents/chunker";
 import { generateCards, generateQuestions } from "../../lib/study/ai";
 import { getCourse, makeCard, saveCard, savePractice } from "../../lib/study/db";
+import { explainPage, setReading } from "../../lib/study/agent";
 import { noteToSpeech } from "../../lib/study/speech";
 import { useReader } from "../../lib/study/use-reader";
 import { nowMs } from "../../lib/study/recurrence";
@@ -22,6 +23,8 @@ import { tx } from "../../lib/ui/tr";
 import { colors, spacing, typography } from "../../lib/theme";
 
 interface Page { page: number | null; text: string }
+
+const VIEWABLE = { viewAreaCoveragePercentThreshold: 50 };
 
 export default function ReaderScreen() {
   const { docId, page } = useLocalSearchParams<{ docId: string; page?: string }>();
@@ -51,6 +54,14 @@ export default function ReaderScreen() {
   useEffect(() => {
     if (start > 0) scroll.current?.scrollToIndex({ index: start, animated: false });
   }, [start]);
+
+  // The page on screen, for "explain this page" in Talk.
+  const [onScreen, setOnScreen] = useState(0);
+  const [watch] = useState(() => ({ viewableItems }: { viewableItems: { index?: number | null }[] }) => setOnScreen(viewableItems[0]?.index ?? 0));
+  useEffect(() => {
+    const p = pages?.[onScreen];
+    if (p && doc?.courseId) setReading({ courseId: doc.courseId, ask: explainPage(p.page ? `page ${p.page}` : "the text", doc.filename, p.text) });
+  }, [pages, doc, onScreen]);
 
   const make = async (kind: "cards" | "questions", text: string, p: number | null) => {
     if (!doc?.courseId) return;
@@ -82,7 +93,7 @@ export default function ReaderScreen() {
 
   const pageMenu = (p: { page: number | null; text: string }) =>
     Alert.alert(pageName(p.page), tx("What would you like to do with this page?"), [
-      { text: tx("Ask about it"), onPress: () => doc?.courseId && router.push(`/study/chat?courseId=${doc.courseId}&ask=${encodeURIComponent(`Explain ${pageName(p.page).toLowerCase()} of ${doc.filename}: ${p.text.slice(0, 300)}`)}`) },
+      { text: tx("Ask about it"), onPress: () => doc?.courseId && router.push(`/study/chat?courseId=${doc.courseId}&ask=${encodeURIComponent(explainPage(pageName(p.page), doc.filename, p.text))}`) },
       { text: tx("Make flashcards"), onPress: () => void make("cards", p.text, p.page) },
       { text: tx("Make questions"), onPress: () => void make("questions", p.text, p.page) },
     ], { cancelable: true }); // Android shows three buttons at most; tapping outside cancels
@@ -113,6 +124,8 @@ export default function ReaderScreen() {
       <FlatList
         ref={scroll}
         data={pages ?? []}
+        onViewableItemsChanged={watch}
+        viewabilityConfig={VIEWABLE}
         keyExtractor={(p) => String(p.page)}
         contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]}
         onScrollToIndexFailed={({ index, averageItemLength }) => {

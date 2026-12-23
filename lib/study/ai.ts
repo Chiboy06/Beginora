@@ -4,8 +4,8 @@
 
 import { crisisReply } from "../ai/decomposer";
 import { answers } from "../planner/weekly-ai";
-import { isLoaded } from "../llm/llm-engine";
-import { onlineSettings } from "../llm/remote-engine";
+import { isLoaded, stopGeneration } from "../llm/llm-engine";
+import { OnlineError, onlineSettings } from "../llm/remote-engine";
 import { prefs } from "../store/prefs";
 import { readImage } from "../llm/vision-engine";
 import { readText } from "../llm/read-text";
@@ -14,7 +14,7 @@ import type { Mark } from "./types";
 import { tx } from "../ui/tr";
 
 export const NO_MODEL =
-  "No assistant model is ready. Add one in Settings > Assistant.";
+  "There is no chat model on this phone yet. Choose one in Settings > Assistant. The picture model only reads pictures.";
 
 // True when a phone model is loaded or an online model is set up and allowed.
 export async function aiReady(): Promise<boolean> {
@@ -24,17 +24,57 @@ export async function aiReady(): Promise<boolean> {
   return Boolean(s?.url && s?.model);
 }
 
+// The phone model may still be loading, or have been closed: wait for it.
+async function wakePhoneModel(): Promise<void> {
+  if (isLoaded() || prefs.onlineMode === "always") return;
+  await import("../store/chat-store").then((m) => m.useChatStore.getState().ensureModel()).catch(() => false);
+}
+
 async function needModel(): Promise<void> {
-  if (!(await aiReady())) throw new Error(tx(NO_MODEL));
+  await wakePhoneModel();
+  if (await aiReady()) return;
+  const chosen = await import("../models/model-registry").then((m) => m.getActiveModel()).catch(() => null);
+  throw new Error(tx(chosen ? "The chat model could not start. Close other apps and try again, or choose a smaller model in Settings > Assistant." : NO_MODEL));
 }
 
 // Study answers are format-checked, so small phone models (LFM2.5 1.2B, Qwen3
 // 0.6B) are allowed. If no answer is usable, try once more, cooler, which
 // helps small models keep the required shape.
 async function* studyAnswers(messages: Parameters<typeof answers>[0], options: { maxTokens: number; temperature: number }) {
-  yield* answers(messages, options, { allowTiny: true });
-  if (options.temperature > 0.2) yield* answers(messages, { ...options, temperature: 0.2 }, { allowTiny: true });
+  const started = stops;
+  let failed: unknown;
+  const how = { allowTiny: true, onlineFirst: prefs.onlineMode === "always", onError: (e: unknown) => void (failed = e) };
+  await wakePhoneModel();
+  running++;
+  try {
+    for (let tries = 0; ; tries++) {
+      failed = undefined;
+      yield* answers(messages, options, how);
+      // Free plans allow a few questions a minute: wait, then go on.
+      if (!(failed instanceof OnlineError && failed.busy) || tries === 2) break;
+      for (let s = 0; s < 20 && stops === started; s++) await new Promise((r) => setTimeout(r, 1000));
+      if (stops !== started) break;
+    }
+    if (options.temperature > 0.2 && stops === started) yield* answers(messages, { ...options, temperature: 0.2 }, how);
+    // Say what the online service said, not only "no usable answer".
+    if (failed) throw failed;
+  } finally {
+    running--;
+  }
 }
+
+// Ends the answer being written, for work the student stopped or left. Without
+// this the phone keeps working on it, and everything else waits its turn.
+let running = 0;
+let stops = 0;
+export function stopStudyAi(): void {
+  stops++;
+  if (running) void stopGeneration().catch(() => {});
+}
+
+// Formulas on every study screen are drawn from LaTeX.
+export const MATH_RULE =
+  "Write every formula and symbol in LaTeX between single $ signs, like $\\lambda_g = \\frac{\\lambda_0}{\\sqrt{1-(f_c/f)^2}}$. If copying from the file broke a formula, write its standard form only when you are sure of it.";
 
 const strip = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 
@@ -72,7 +112,7 @@ export async function generateQuestions(input: { course: string; topic: string |
   const messages = [
     {
       role: "system" as const,
-      content: `You write exam practice questions for a university student. Use only the notes given. Write ${n} questions, each with a short worked answer, in this exact form:\nQ: question\nA: worked answer\nKeep maths in LaTeX between $ signs.`,
+      content: `You write exam practice questions for a university student. Use only the notes given. Write ${n} questions, each with a short worked answer, in this exact form:\nQ: question\nA: worked answer\n${MATH_RULE}`,
     },
     {
       role: "user" as const,
@@ -181,6 +221,37 @@ export async function tutorReply(input: { course: string; title: string; note: s
   throw new Error(tx("The model gave no usable reply. Try again, or listen to the note read aloud instead."));
 }
 
+// Help with an assignment: the student does the work, one step at a time.
+export async function assignmentReply(input: { question: string; turns: TutorTurn[] }): Promise<{ text: string; source: "phone" | "online" }> {
+  const crisis = lastSaid(input.turns) ?? crisisReply(input.question);
+  if (crisis) return { text: crisis, source: "phone" };
+  await needModel();
+  const messages = [
+    {
+      role: "system" as const,
+      content:
+        "You are a friendly tutor helping a student work through an assignment question. Guide them; do not hand over the whole answer. " +
+        "In each reply give only the next small step in at most four short sentences, then ask the student to do that step and tell you the result. " +
+        "When they reply, say whether it is right and why, then give the next step. If they are stuck, give a hint first; if still stuck, show that one step worked out. " +
+        `When all steps are done, say so and sum up the method in one line. No lists or headings. ${MATH_RULE}\n\nThe question:\n${input.question.slice(0, 4000)}`,
+    },
+    { role: "user" as const, content: "Help me with this question. What is the first small step?" },
+    ...input.turns.slice(input.turns.length > 9 ? -9 : 0).map((t) => ({ role: t.role === "tutor" ? ("assistant" as const) : ("user" as const), content: t.text })),
+  ];
+  for await (const a of studyAnswers(messages, { maxTokens: 400, temperature: 0.3 })) {
+    const text = strip(a.text);
+    if (text.length > 10) return { text, source: a.source };
+  }
+  throw new Error(tx("The model gave no usable answer. Try again, or try a larger model."));
+}
+
+// A question from a photo: printed text first, then a picture model.
+export async function readQuestionPhoto(uri: string): Promise<string> {
+  const printed = await readText(uri).catch(() => "");
+  if (printed.trim().length > 15) return printed;
+  return (await readImage(uri, `Copy the assignment question in this picture exactly, word for word. Do not solve it. ${MATH_RULE}`)).text;
+}
+
 // Flashcards from a note, in the same Q/A form as practice questions.
 export async function generateCards(input: { course: string; notes: string; count?: number }): Promise<{ front: string; back: string }[]> {
   await needModel();
@@ -188,7 +259,7 @@ export async function generateCards(input: { course: string; notes: string; coun
   const messages = [
     {
       role: "system" as const,
-      content: `You make flashcards for a university student from their notes. Write ${n} cards. Each front is a short cue or question; each back is the fact in one or two lines. Use this exact form:\nQ: front\nA: back`,
+      content: `You make flashcards for a university student from their notes. Write ${n} cards. Each front is a short cue or question; each back is the fact in one or two lines. Use this exact form:\nQ: front\nA: back\n${MATH_RULE}`,
     },
     { role: "user" as const, content: `Course: ${input.course}\nNotes:\n${input.notes.slice(0, 5000)}` },
   ];
@@ -236,7 +307,7 @@ export function courseChatMessages(input: {
 }): { role: "system" | "user" | "assistant"; content: string }[] {
   const sources = input.sources.slice(0, 4).map((s, i) => `[${i + 1}] ${s.label}\n${s.text.slice(0, 1800)}`);
   const system = () =>
-    `You are a patient tutor for the university course ${input.course}. Answer the student's question in plain, short paragraphs.\n` +
+    `You are a patient tutor for the university course ${input.course}. Answer the student's question in plain, short paragraphs. ${MATH_RULE}\n` +
     (sources.length
       ? "Use the numbered sources from the student's own course files and notes. After each fact you take from a source, write its number in brackets, like [2]. " +
         "If the sources do not cover the question, say so in one sentence, then answer from general knowledge of the subject and say that you did.\n"
@@ -327,15 +398,19 @@ export async function generateQuiz(input: {
       role: "system" as const,
       content:
         `You write exam practice questions for the university course ${input.course}, only from the numbered passages. ` +
-        `Write ${input.count} questions. Exactly one choice is right; the wrong ones are believable.${mix} Use this exact form for each question, with a blank line between questions:\n${form}`,
+        `Write ${input.count} questions. Exactly one choice is right; the wrong ones are believable.${mix} Use this exact form for each question, with a blank line between questions:\n${form}\n${MATH_RULE}`,
     },
     { role: "user" as const, content: passages },
   ];
   let best: QuizQuestion[] = [];
-  for await (const a of studyAnswers(messages, { maxTokens: 1800, temperature: 0.5 })) {
-    const qs = parseQuiz(a.text, Math.min(4, input.passages.length));
-    if (qs.length > best.length) best = qs;
-    if (best.length * 2 >= input.count) break;
+  try {
+    for await (const a of studyAnswers(messages, { maxTokens: 1800, temperature: 0.5 })) {
+      const qs = parseQuiz(a.text, Math.min(4, input.passages.length));
+      if (qs.length > best.length) best = qs;
+      if (best.length * 2 >= input.count) break;
+    }
+  } catch (e) {
+    if (!best.length) throw e; // a few questions are better than none
   }
   if (!best.length) throw new Error(tx("The model's answer could not be read as quiz questions. Try again, or try a larger model."));
   return best.slice(0, input.count);

@@ -11,7 +11,7 @@ import { GlassScreen } from "../../components/GlassSurface";
 import { getCards, getCourses, getDayAssignments, getDayTypes, getErrors, getEvents, getPractice } from "../../lib/study/db";
 import { listDocuments } from "../../lib/documents/document-manager";
 import { expand, nowMs, toDateKey } from "../../lib/study/recurrence";
-import { accuracyOf, rankWeakness } from "../../lib/study/score";
+import { pickFocus } from "../../lib/study/score";
 import { refreshStudyAlerts } from "../../lib/study/alerts";
 import type { Course } from "../../lib/study/types";
 import { locale, tr } from "../../lib/ui/tr";
@@ -36,21 +36,6 @@ async function loadHome(): Promise<Home> {
   ]);
   const block = expand(events, today, today).filter((b) => b.endMs > now)[0];
   const event = block && events.find((e) => e.id === block.eventId);
-  const ranked = rankWeakness(
-    courses.map((c) => ({
-      id: c.id,
-      label: c.code,
-      confidence: c.confidence,
-      accuracies: practice.filter((p) => p.courseId === c.id).map(accuracyOf).filter((a): a is number => a !== null),
-      openErrors: errors.filter((e) => e.courseId === c.id).length,
-      examAt: c.examAt,
-    })),
-    now,
-  );
-  const dueIn = (id: string) => cards.filter((c) => c.courseId === id && c.dueAt <= now).length;
-  // Cards that are due come first, then the course that needs it most.
-  const pick = ranked.find((r) => dueIn(r.id) > 0) ?? ranked[0];
-  const course = courses.find((c) => c.id === pick?.id) ?? null;
   const files = new Map<string, { ready: number; busy: number }>();
   for (const d of docs) {
     if (!d.courseId) continue;
@@ -64,7 +49,7 @@ async function loadHome(): Promise<Home> {
     courses,
     files,
     next: block && event ? { title: event.title, start: block.start } : null,
-    focus: course && pick ? { course, why: pick.reasons.join(", "), due: dueIn(course.id) } : null,
+    focus: pickFocus(courses, practice, errors, cards, now),
     errors: errors.filter((e) => e.dueAt <= now).length,
     dayType: types.find((t) => t.id === typeId)?.name ?? null,
   };
@@ -142,6 +127,7 @@ export default function StudyScreen() {
           </>
         )}
         <SectionTitle>{tr("Plan ahead", "Guarda avanti")}</SectionTitle>
+        <Row icon="help-buoy-outline" title={tr("Help with an assignment", "Aiuto con un compito")} onPress={() => router.push("/study/tutor?task=1")} />
         <Row icon="flag-outline" title={tr("Exam plan", "Piano esami")} onPress={() => router.push("/study/plan")} />
         <Row icon="stats-chart-outline" title={tr("Weekly review", "Riepilogo settimanale")} onPress={() => router.push("/study/review?weekly=1")} />
       </ScrollView>

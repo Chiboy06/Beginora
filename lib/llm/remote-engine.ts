@@ -9,7 +9,11 @@ import type { CompletionMessage, CompletionResult } from "./llm-engine";
 import { tx } from "../ui/tr";
 
 const KEY_NAME = "online_api_key";
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 60_000; // thinking models are slow to start
+// Thinking counts against max_tokens, and Gemini 3 and 4 cannot turn it off:
+// without room for it they stop before the answer and send no text.
+const THINKING_ROOM = 2048;
+const MORE_ROOM = 8192;
 
 export async function getOnlineKey(): Promise<string> {
   return (await SecureStore.getItemAsync(KEY_NAME)) ?? "";
@@ -59,7 +63,15 @@ export function wantsOnline(mode: "off" | "fallback" | "always", modelReady: boo
   return false;
 }
 
-export class OnlineError extends Error {}
+export class OnlineError extends Error {
+  // Too many questions for now, or the service is overloaded: worth waiting.
+  constructor(message: string, readonly busy = false) {
+    super(message);
+  }
+}
+
+// The answer without its thinking; some services send it inside the text.
+const answerOnly = (s: string) => s.replace(/<(think|thought)>[\s\S]*?(?:<\/\1>|$)/g, "").trim();
 
 // Text, or text plus pictures for models that accept images.
 export type RemoteMessage =
@@ -70,6 +82,7 @@ export async function remoteGenerate(
   messages: RemoteMessage[],
   opts: { maxTokens?: number; temperature?: number; topP?: number } = {},
   settings?: OnlineSettings,
+  room = THINKING_ROOM,
 ): Promise<CompletionResult> {
   const s = settings ?? (await onlineSettings());
   if (!s.url) throw new OnlineError(tx("The online model address is missing or not https."));
@@ -88,7 +101,7 @@ export async function remoteGenerate(
       body: JSON.stringify({
         model: s.model,
         messages,
-        max_tokens: opts.maxTokens ?? 512,
+        max_tokens: (opts.maxTokens ?? 512) + room,
         temperature: opts.temperature ?? 0.7,
         top_p: opts.topP ?? 0.9,
         stream: false,
@@ -104,20 +117,29 @@ export async function remoteGenerate(
   let data: any = null;
   try {
     data = JSON.parse(raw);
+    if (Array.isArray(data)) data = data[0]; // Gemini wraps errors in a list
   } catch {}
   if (!res.ok) {
     const reason = typeof data?.error?.message === "string" ? data.error.message : `HTTP ${res.status}`;
+    if ([429, 502, 503, 504, 529].includes(res.status)) {
+      throw new OnlineError(tx("The online model is busy, or its free limit is used up. Wait a minute, or choose another model. It said: {0}", reason.slice(0, 160)), true);
+    }
     throw new OnlineError(res.status === 401 || res.status === 403 ? tx("The API key was refused.") : tx("The online model said: {0}", reason.slice(0, 160)));
   }
-  const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== "string") throw new OnlineError(tx("The online model sent an answer Beginora could not read."));
+  const choice = data?.choices?.[0];
+  if (!choice) throw new OnlineError(tx("The online model sent an answer Beginora could not read."));
+  const text = answerOnly(typeof choice.message?.content === "string" ? choice.message.content : "");
+  if (!text) {
+    if (room < MORE_ROOM) return remoteGenerate(messages, opts, s, MORE_ROOM);
+    throw new OnlineError(tx("The online model spent its whole answer thinking and wrote nothing. Try again, or choose another model."));
+  }
   return {
     text,
     reasoningContent: "",
     tokensPredicted: Number(data?.usage?.completion_tokens) || 0,
     tokensEvaluated: Number(data?.usage?.prompt_tokens) || 0,
     timings: { promptMs: 0, predictedMs: Date.now() - started, predictedPerSecond: 0 },
-    stoppedByLimit: data?.choices?.[0]?.finish_reason === "length",
+    stoppedByLimit: choice.finish_reason === "length",
     stoppedByUser: false,
   };
 }

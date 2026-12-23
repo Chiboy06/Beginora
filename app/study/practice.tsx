@@ -8,10 +8,13 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, Touc
 import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { v4 as uuid } from "uuid";
 import { Button, Card, Chip, SectionTitle, kit } from "../../components/Kit";
+import { MathText } from "../../components/study/MathText";
 import { GlassScreen } from "../../components/GlassSurface";
 import { VoiceButton } from "../../components/VoiceButton";
 import { deletePractice, getCourse, getNotes, getPractice, logError, savePractice } from "../../lib/study/db";
 import { generateQuestions, suggestMark } from "../../lib/study/ai";
+import { spread } from "../../lib/study/quiz";
+import { getCourseChunks } from "../../lib/storage/database";
 import { accuracyOf, markFromScore, needsErrorLog } from "../../lib/study/score";
 import type { Course, Mark, PracticeItem } from "../../lib/study/types";
 import { colors, radii, spacing, typography } from "../../lib/theme";
@@ -52,12 +55,13 @@ export default function PracticeScreen() {
   };
 
   const generate = async () => {
-    setBusy(tx("Writing questions from your notes…"));
+    setBusy(tx("Writing questions…"));
     try {
       const notes = await getNotes(courseId);
       const text = notes.map((n) => `${n.title}\n${n.body}\n${n.images.map((i) => i.reading ?? "").join("\n")}`).join("\n\n");
-      if (!text.trim()) return Alert.alert(tx("No notes"), tx("Write a note for this course first."));
-      const qs = await generateQuestions({ course: course?.code ?? "", topic: null, notes: text });
+      const source = text.trim() || spread(await getCourseChunks(courseId), 3, items.length).map((c) => c.text).join("\n\n");
+      if (!source) return Alert.alert(tx("Nothing to read yet"), tx("Add a file or a note to this course first."));
+      const qs = await generateQuestions({ course: course?.code ?? "", topic: null, notes: source });
       for (const q of qs) {
         await savePractice({ id: uuid(), courseId, topic: null, question: q.question, solution: q.solution, answer: null, source: "ai", mark: null, sure: null, score: null, outOf: null, createdAt: nowMs(), markedAt: null, quizId: null, kind: "short", choices: null, cite: null });
       }
@@ -77,7 +81,7 @@ export default function PracticeScreen() {
       <Stack.Screen options={{ title: course ? tx("{0} practice", course.code) : tx("Practice") }} />
       <ScrollView contentContainerStyle={[kit.screenPad, { gap: spacing.sm }]} keyboardShouldPersistTaps="handled">
         <Text style={kit.sub}>{items.length} {tx("questions")}{avg !== null ? tx(" · {0}% on the last {1} marked", avg, marked.length) : ""}</Text>
-        <Button label={tx("Make questions from my notes")} icon="sparkles-outline" onPress={() => void generate()} disabled={!!busy} />
+        <Button label={tx("Make questions from my notes or files")} icon="sparkles-outline" onPress={() => void generate()} disabled={!!busy} />
         {busy && (
           <View style={styles.row}>
             <ActivityIndicator color={colors.accent} />
@@ -137,6 +141,8 @@ function PracticeRow({ item, open, onToggle, onChanged }: { item: PracticeItem; 
     try {
       const r = await suggestMark({ question: item.question, solution: item.solution, answer });
       setTip(r ? tx("Suggested: {0}. {1}", tx(MARKS.find((m) => m.key === r.mark)?.label ?? ""), r.why) : tx("No model is available to suggest a mark."));
+    } catch (e) {
+      setTip(e instanceof Error ? e.message : String(e));
     } finally {
       setChecking(false);
     }
@@ -147,14 +153,14 @@ function PracticeRow({ item, open, onToggle, onChanged }: { item: PracticeItem; 
   return (
     <View style={styles.item}>
       <TouchableOpacity onPress={onToggle} accessibilityRole="button" style={styles.head}>
-        <Text style={[styles.text, styles.flex]} numberOfLines={open ? undefined : 2}>{item.question}</Text>
+        <View style={styles.flex}><MathText plain={!open} style={styles.text} numberOfLines={open ? undefined : 2}>{item.question}</MathText></View>
         <Text style={[kit.muted, item.mark === "missed" && { color: colors.error }]}>{status}</Text>
       </TouchableOpacity>
       {open && (
         <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
           <TextInput value={answer} onChangeText={setAnswer} placeholder={tx("Your answer")} placeholderTextColor={colors.textPlaceholder} style={[kit.input, { minHeight: 70, textAlignVertical: "top" }]} multiline accessibilityLabel={tx("Your answer")} />
           {item.solution && <Button label={showSolution ? tx("Hide solution") : tx("Show worked solution")} kind="quiet" onPress={() => setShowSolution((s) => !s)} />}
-          {showSolution && <Text style={styles.solution}>{item.solution}</Text>}
+          {showSolution && <View style={styles.solution}><MathText style={styles.solutionText}>{item.solution!}</MathText></View>}
           {answer.trim().length > 0 && (checking ? <ActivityIndicator color={colors.accent} /> : <Button label={tx("Suggest a mark")} kind="quiet" icon="sparkles-outline" onPress={() => void check()} />)}
           {tip && <Text style={kit.muted}>{tip} {tx("You decide.")}</Text>}
           <Text style={kit.fieldLabel}>{tx("How sure were you?")}</Text>
@@ -188,5 +194,6 @@ const styles = StyleSheet.create({
   item: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.md },
   head: { flexDirection: "row", gap: spacing.sm, alignItems: "center", minHeight: 44 },
   text: { ...typography.body, color: colors.textPrimary },
-  solution: { ...typography.subheadline, color: colors.textSecondary, backgroundColor: colors.surfaceMuted, padding: spacing.md, borderRadius: radii.md },
+  solutionText: { ...typography.subheadline, color: colors.textSecondary },
+  solution: { backgroundColor: colors.surfaceMuted, padding: spacing.md, borderRadius: radii.md },
 });

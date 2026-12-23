@@ -52,7 +52,7 @@ describe("remoteGenerate", () => {
     expect(url).toBe(settings.url);
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-test");
     expect(url).not.toContain("sk-test");
-    expect(JSON.parse(init.body as string)).toMatchObject({ model: "m", max_tokens: 100, stream: false });
+    expect(JSON.parse(init.body as string)).toMatchObject({ model: "m", max_tokens: 100 + 2048, stream: false });
   });
 
   test("a refused key gives a plain message without the key", async () => {
@@ -63,5 +63,21 @@ describe("remoteGenerate", () => {
   test("no connection is reported, not thrown raw", async () => {
     global.fetch = jest.fn(async () => { throw new TypeError("Network request failed"); }) as unknown as typeof fetch;
     await expect(remoteGenerate([{ role: "user", content: "hi" }], {}, settings)).rejects.toBeInstanceOf(OnlineError);
+  });
+
+  const reply = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
+
+  test("a model that spent its answer thinking is asked again with more room", async () => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(reply(200, { choices: [{ message: { role: "assistant" }, finish_reason: "length" }] }))
+      .mockResolvedValueOnce(reply(200, { choices: [{ message: { content: "<thought>hmm</thought>OK" }, finish_reason: "stop" }] }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    expect((await remoteGenerate([{ role: "user", content: "hi" }], { maxTokens: 10 }, settings)).text).toBe("OK");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).max_tokens).toBe(10 + 8192);
+  });
+
+  test("a used-up free limit says so and can be waited for", async () => {
+    global.fetch = jest.fn(async () => reply(429, [{ error: { message: "Quota exceeded" } }])) as unknown as typeof fetch;
+    await expect(remoteGenerate([{ role: "user", content: "hi" }], {}, settings)).rejects.toMatchObject({ busy: true, message: expect.stringContaining("Quota exceeded") });
   });
 });

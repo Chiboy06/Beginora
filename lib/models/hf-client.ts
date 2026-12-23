@@ -84,3 +84,60 @@ export async function checkAccess(url: string): Promise<AccessResult> {
     gated: res.status === 401 || res.status === 403,
   };
 }
+
+export interface HfModel {
+  repo: string;
+  params: number; // how many parameters, e.g. 1.9e9
+  license: string | null;
+}
+
+// Chat model types the bundled llama.rn can load (checked against its source
+// in the tests). Others download fine, then fail to start.
+export const CHAT_ARCHS = [
+  "llama", "qwen2", "qwen2moe", "qwen2vl", "qwen3", "qwen3moe", "qwen3vl", "qwen35", "gemma", "gemma2", "gemma3", "gemma3n",
+  "phi2", "phi3", "lfm2", "lfm2moe", "smollm3", "granite", "granitemoe", "granitehybrid", "minicpm", "minicpm3", "internlm2",
+  "stablelm", "falcon", "falcon-h1", "exaone", "exaone4", "olmo2", "olmoe", "hunyuan-dense", "ernie4_5", "mistral3",
+];
+const NOT_CHAT = /embed|rerank|\basr\b|\btts\b|whisper|voxtral|\bocr\b|omni|controlvector|steering/i;
+
+// Sizes are plain numbers: the site misreads "3188M".
+export function searchUrl(query: string, maxParams: number): string {
+  const fields = ["gguf", "gated", "tags"].map((f) => `&expand[]=${f}`).join("");
+  const words = query.trim() ? `&search=${encodeURIComponent(query.trim())}` : "";
+  return `${HF}/api/models?filter=gguf&sort=downloads&direction=-1&limit=60&num_parameters=min:100000000,max:${Math.floor(maxParams)}${fields}${words}`;
+}
+
+// Pure: the chat models in a search reply that this app can open, most downloaded first.
+export function parseModelSearch(json: unknown): HfModel[] {
+  if (!Array.isArray(json)) return [];
+  return json.flatMap((m: { id?: unknown; gated?: unknown; tags?: unknown; gguf?: { total?: unknown; architecture?: unknown } } | null) => {
+    const params = m?.gguf?.total;
+    if (!m || typeof m.id !== "string" || typeof params !== "number" || params < 1e8 || m.gated) return [];
+    if (!CHAT_ARCHS.includes(String(m.gguf?.architecture)) || NOT_CHAT.test(m.id)) return [];
+    const tag = Array.isArray(m.tags) ? m.tags.find((t) => typeof t === "string" && t.startsWith("license:")) : null;
+    return [{ repo: m.id, params, license: tag ? String(tag).slice(8) : null }];
+  });
+}
+
+// What to suggest for a student's phone: known publishers, open licences, big
+// enough for facts, one entry per model. Those up to `easy` parameters run with
+// memory to spare and come first.
+const PUBLISHERS = /^(Qwen|unsloth|ggml-org|lmstudio-community|bartowski)\//;
+export function suggestions(found: HfModel[], easy: number): HfModel[] {
+  const seen = new Set<string>();
+  return found
+    .filter((m) => PUBLISHERS.test(m.repo) && /^(apache-2\.0|mit)$/.test(m.license ?? "") && m.params > 1.4e9 && !/coder|math|uncensored|abliterat|heretic|dolphin|think|reason|distill|base/i.test(m.repo))
+    .filter((m) => {
+      const name = m.repo.split("/")[1].replace(/^[a-z]+_/i, "").replace(/-GGUF$/i, "").toLowerCase();
+      return !seen.has(name) && seen.add(name);
+    })
+    .sort((a, b) => Number(b.params <= easy) - Number(a.params <= easy))
+    .slice(0, 5);
+}
+
+// Network: only on a tap.
+export async function searchModels(query: string, maxParams: number): Promise<HfModel[]> {
+  const res = await fetch(searchUrl(query, maxParams), { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`Hugging Face returned HTTP ${res.status}`);
+  return parseModelSearch(await res.json()).filter((m) => m.params <= maxParams);
+}

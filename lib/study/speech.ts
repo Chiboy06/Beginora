@@ -2,6 +2,8 @@
 // phone's voice can say, split into sentences so playback can pause and go
 // back or forward one sentence at a time.
 
+import { hasMath, normalizeMath } from "./math";
+
 const GREEK = "alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega";
 
 // "\frac{a}{b}" is "a over b", "x^2" is "x squared", and so on.
@@ -39,8 +41,11 @@ export function mathToWords(tex: string): string {
     .trim();
 }
 
+// A card or a reply as the voice should say it.
+export const toSpeak = (text: string): string => (hasMath(text) ? noteToSpeech(text).join(" ") : text);
+
 export function noteToSpeech(md: string): string[] {
-  const text = md
+  const text = normalizeMath(md)
     .replace(/\r\n/g, "\n")
     .replace(/```[\s\S]*?(```|$)/g, ". There is a code example here, shown on screen. ")
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, t: string) => `. ${mathToWords(t)}. `)

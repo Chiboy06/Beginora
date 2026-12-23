@@ -48,6 +48,7 @@ const StreamingFooter = React.memo(function StreamingFooter({
 function EmptyState({ onTalk, onExample }: { onTalk: () => void; onExample: (text: string) => void }) {
   const examples = [
     tr("I need to start my report", "Devo iniziare la mia relazione"),
+    tr("What should I study now?", "Cosa devo studiare adesso?"),
     tr("Remind me at 18:00 to call Ada", "Ricordami alle 18:00 di chiamare Ada"),
   ];
   return (
@@ -165,6 +166,15 @@ export default function ChatScreen() {
   }, [keyboardHeight, messages.length]);
 
   const handsFree = useHandsFree();
+
+  // The assistant's reply named a screen to open (Study requests). Kept after
+  // useHandsFree, which reads openRoute first to stop listening.
+  const openRoute = useChatStore((s) => s.openRoute);
+  useEffect(() => {
+    if (!openRoute) return;
+    useChatStore.setState({ openRoute: null });
+    router.push(openRoute as never);
+  }, [openRoute, router]);
 
   const onlineAlways = prefs.onlineMode === "always";
   const chatContent = (

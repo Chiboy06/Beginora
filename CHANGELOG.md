@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.2.22] — Study agent, model finder, formulas
+
+### Added
+- **Find a model that fits.** Settings > Assistant > More models suggests models for the phone's memory, searches Hugging Face by name, and marks the best file. Models the app cannot open are left out, and each shows its licence.
+- Settings > Assistant marks the size that is best for the phone.
+- **Study requests in Talk**, typed or spoken: "make 5 cards from my electromagnetics file", "quiz me on waveguides", "explain page 5 of my file" or "explain this page", "what should I study now". It asks which course when that is not clear.
+- **Assignment help.** Type the question or photograph it, and Beginora guides you one step at a time instead of giving the answer. Also on the Study tab.
+- Slide right anywhere on a page to go back. The tabs, a running focus timer, a quiz and a journal recording keep only their back button.
+- Practice questions can be made from a course's files, not only its notes.
+- "Get a key" and "See models and prices" open the provider's site from the online model screen.
+
+### Changed
+- Suggested online models: Gemini 3.5 Flash-Lite, OpenRouter's free router and Groq's GPT-OSS 20B. The old Gemini and Groq ones were shut down.
+- Summaries teach the subject under short headings with its formulas. "Rebuild summary" writes them again from the sections already read.
+- Settings > Assistant shows models you added yourself, and says when no chat model is in use.
+- "Use for documents" is gone: a chat model searched files badly and kept the phone busy. One set that way can be put back with "Use for chat".
+- With the online model set to every question, Study uses it first too.
+
+### Fixed
+- Online models that think before answering (Gemini 4 Hydrogen, Helium) failed with "an answer Beginora could not read".
+- Study waits and tries again when a free online plan is busy, and shows the service's own message if it still fails.
+- Formulas showed as code such as `$\lambda_g$` in cards, quizzes, practice, summaries and chats, and were read aloud that way.
+- Equations in PowerPoint files were dropped, and Word equations lost their fractions and powers. Files added earlier must be added again.
+- "No assistant model" appeared in Study while the model was still loading, or when one was installed but not in use.
+- The app could be slow to answer taps while a PDF was being read.
+- Stopped cards and summaries kept the model busy, so everything after them waited.
+- Animations kept running behind other screens.
+
 ## [0.2.21] — New look, working uploads, spoken journal, Italian
 
 ### Added

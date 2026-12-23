@@ -69,6 +69,34 @@ replaceText(
   "llama.rn Expo config-plugin type import",
 );
 
+// Expo runs plain module calls on one shared thread. Reading a PDF there made
+// other calls, such as file access, wait for the current page.
+const PDF_MODULE = "node_modules/expo-pdf-text-extract/android/src/main/java/expo/modules/pdfextractor/PdfExtractorModule.kt";
+replaceText(
+  PDF_MODULE,
+  `promise.reject("PDF_ERROR", "Failed to get page count: \${e.message}", e)
+      }
+    }
+`,
+  `promise.reject("PDF_ERROR", "Failed to get page count: \${e.message}", e)
+      }
+    }.runOnQueue(appContext.backgroundCoroutineScope)
+`,
+  "PDF page count off the shared thread",
+);
+replaceText(
+  PDF_MODULE,
+  `promise.reject("PDF_EXTRACTION_ERROR", "Failed to extract page: \${e.message}", e)
+      }
+    }
+`,
+  `promise.reject("PDF_EXTRACTION_ERROR", "Failed to extract page: \${e.message}", e)
+      }
+    }.runOnQueue(appContext.backgroundCoroutineScope)
+`,
+  "PDF page text off the shared thread",
+);
+
 replacePattern(
   "node_modules/pdfjs-dist/legacy/build/pdf.mjs",
   "PDF.js worker module must be preloaded by Beginora.",

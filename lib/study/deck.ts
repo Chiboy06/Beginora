@@ -57,6 +57,7 @@ export async function buildDeck(
         made++;
       }
     } catch (e) {
+      if (token.cancelled) break;
       lastError = e; // one unreadable answer should not lose the rest
     }
     onProgress(made, setup.count);

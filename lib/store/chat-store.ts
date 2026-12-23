@@ -40,6 +40,8 @@ import * as FileSystem from "expo-file-system/legacy";
 import {
   ensureLegacyMigration,
   getActiveModel,
+  listInstalled,
+  setActiveModel,
   setModelState,
 } from "../models/model-registry";
 import type { InstalledModel } from "../models/types";
@@ -67,10 +69,14 @@ interface ChatState {
   // but something degraded — shown in a dismissible amber banner, not the red
   // `error` one. See ./notices and NoticeBanner.
   notice: string | null;
+  // A screen the last reply asked to open; Talk opens it and clears this.
+  openRoute: string | null;
   pendingConfirmation: PendingConfirmation | null;
 
   // Actions
   init: () => Promise<void>;
+  // Waits for the chat model, loading it if needed. False when there is none.
+  ensureModel: () => Promise<boolean>;
   sendMessage: (text: string) => Promise<void>;
   stopGenerating: () => void;
   resolveConfirmation: (confirmed: boolean) => Promise<void>;
@@ -100,6 +106,11 @@ export const useChatStore = create<ChatState>((set, get) => {
       try {
         await ensureLegacyMigration();
         active = await getActiveModel();
+        if (!active) {
+          // A chat model is on the phone but none is chosen: use it.
+          active = (await listInstalled()).find((m) => m.role === "primary" && m.state === "ready") ?? null;
+          if (active) await setActiveModel(active.id);
+        }
         if (active && !isLoaded() && prefs.pendingModelLoad === active.filePath) {
           // The previous launch died or hung while loading this model. Retrying
           // automatically would trap the user in a restart loop.
@@ -156,6 +167,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   modelPath: null,
   error: null,
   notice: null,
+  openRoute: null,
   pendingConfirmation: null,
 
   init: async () => {
@@ -176,6 +188,14 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     // Run memory decay on startup (lightweight)
     runMemoryDecay().catch(() => {});
+  },
+
+  ensureModel: async () => {
+    if (isLoaded()) return true;
+    // Asked for by the user, so a load that failed earlier may be tried again.
+    if (!modelRestorePromise) prefs.pendingModelLoad = undefined;
+    await restoreSelectedModel();
+    return isLoaded();
   },
 
   sendMessage: async (text: string) => {
@@ -388,6 +408,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       messages: onScreen() ? [...s.messages, assistantMsg] : s.messages,
       isGenerating: false,
       streamingText: "",
+      openRoute: onScreen() && response.type === "text" ? response.open ?? null : null,
     }));
 
     try {

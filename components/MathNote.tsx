@@ -7,11 +7,11 @@ import { notePageHtml } from "../lib/study/note-html";
 import { tx } from "../lib/ui/tr";
 import { colors } from "../lib/theme";
 
-export function MathNote({ body }: { body: string }) {
+export function MathNote({ body, size }: { body: string; size?: number }) {
   const [height, setHeight] = useState(40);
   const html = useMemo(
-    () => notePageHtml(body, { text: colors.textPrimary, muted: colors.textSecondary, codeBg: colors.surfaceMuted, accent: colors.accent }),
-    [body],
+    () => notePageHtml(body, { text: colors.textPrimary, muted: colors.textSecondary, codeBg: colors.surfaceMuted, accent: colors.accent, size }),
+    [body, size],
   );
   return (
     <WebView

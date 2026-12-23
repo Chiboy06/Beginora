@@ -1,8 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useEffect, useCallback } from "react";
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -10,9 +9,9 @@ import {
   Alert,
 } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
+import { FindModels } from "../components/FindModels";
 import { useModelStore } from "../lib/store/model-store";
 import { CATALOG } from "../lib/models/catalog";
-import { listGgufFiles, type HfFile } from "../lib/models/hf-client";
 import type { CatalogModel, InstalledModel } from "../lib/models/types";
 import { formatBytes, formatDuration, percent, fitLabel, isReasoningModel, REASONING_MODEL_NOTE, isTinyModel, TINY_MODEL_NOTE, type FitLabel } from "../lib/models/format";
 import { tx } from "../lib/ui/tr";
@@ -27,7 +26,6 @@ export default function ModelsScreen() {
   const busy = useModelStore((s) => s.busy);
   const refresh = useModelStore((s) => s.refresh);
   const downloadFromCatalog = useModelStore((s) => s.downloadFromCatalog);
-  const downloadFromRepo = useModelStore((s) => s.downloadFromRepo);
   const activate = useModelStore((s) => s.activate);
   const setRole = useModelStore((s) => s.setRole);
   const remove = useModelStore((s) => s.remove);
@@ -126,9 +124,8 @@ export default function ModelsScreen() {
         </>
       )}
 
-      {/* Add from HuggingFace */}
-      <Text style={styles.sectionTitle}>{tx("Add from HuggingFace")}</Text>
-      <AddFromHuggingFace onDownload={downloadFromRepo} />
+      <Text style={styles.sectionTitle}>{tx("Find more on Hugging Face")}</Text>
+      <FindModels />
 
       {/* Import local file */}
       <Text style={styles.sectionTitle}>{tx("Import local file")}</Text>
@@ -216,7 +213,7 @@ function CatalogRow({
       <Text style={styles.rowDesc}>{model.description}</Text>
       <View style={styles.fitRow}>
         {fit.text !== "" && (
-          <Text style={[styles.fitBadge, fitStyle(fit.level)]}>{fit.text}</Text>
+          <Text style={[styles.fitBadge, fitStyle(fit.level)]}>{tx(fit.text)}</Text>
         )}
         <Text style={styles.rowHint}>
           ~{Math.round(model.minRamMb / 1024)} GB RAM · {model.license}
@@ -295,12 +292,12 @@ function InstalledRow({
       </View>
       {model.hfRepo && <Text style={styles.rowHint}>{model.hfRepo}</Text>}
       <Text style={styles.rowHint}>
-        {model.role === "embedding" ? tx("Used for: searching your documents") : tx("Used for: chat and answers")}
+        {model.role === "embedding" ? tx("Used for: searching your documents") : tx("Used for: chat, questions, cards and answers from your files")}
       </Text>
       {isReasoningModel(`${model.displayName} ${model.hfRepo ?? ""} ${model.hfFile ?? ""}`) && (
-        <Text style={styles.rowError}>{REASONING_MODEL_NOTE}</Text>
+        <Text style={styles.rowError}>{tx(REASONING_MODEL_NOTE)}</Text>
       )}
-      {isTinyModel(`${model.displayName} ${model.hfFile ?? ""}`) && <Text style={styles.rowHint}>{TINY_MODEL_NOTE}</Text>}
+      {isTinyModel(`${model.displayName} ${model.hfFile ?? ""}`) && <Text style={styles.rowHint}>{tx(TINY_MODEL_NOTE)}</Text>}
       {/* Also catches rows left "downloading" when Android killed the app mid-download. */}
       {model.state === "paused" && !downloading && (
         <Text style={styles.rowHint}>{tx("Paused. Your progress is saved: tap Resume when you are back online.")}</Text>
@@ -329,15 +326,16 @@ function InstalledRow({
             <Text style={styles.btnPrimaryText}>{tx("Use this model")}</Text>
           </TouchableOpacity>
         )}
-        {model.state === "ready" && (
+        {/* No switch the other way: a chat model searches files badly and very slowly. */}
+        {model.state === "ready" && model.role === "embedding" && (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel={model.role === "embedding" ? tx("Use this model for chat instead") : tx("Use this model for document search instead")}
+            accessibilityLabel={tx("Use this model for chat instead")}
             style={[styles.btn, styles.btnOutline]}
-            onPress={() => onSetRole(model.id, model.role === "embedding" ? "primary" : "embedding")}
+            onPress={() => onSetRole(model.id, "primary")}
             activeOpacity={0.7}
           >
-            <Text style={styles.btnOutlineText}>{model.role === "embedding" ? tx("Use for chat") : tx("Use for documents")}</Text>
+            <Text style={styles.btnOutlineText}>{tx("Use for chat")}</Text>
           </TouchableOpacity>
         )}
         {model.isActive && (
@@ -351,77 +349,6 @@ function InstalledRow({
           </TouchableOpacity>
         )}
       </View>
-    </View>
-  );
-}
-
-function AddFromHuggingFace({
-  onDownload,
-}: {
-  onDownload: (repo: string, file: HfFile, displayName: string) => void;
-}) {
-  const [repo, setRepo] = useState("");
-  const [files, setFiles] = useState<HfFile[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const browse = async () => {
-    const trimmed = repo.trim();
-    if (!trimmed.includes("/")) {
-      setErr(tx("Enter a repo id like 'Qwen/Qwen3-4B-GGUF'."));
-      return;
-    }
-    setLoading(true);
-    setErr(null);
-    setFiles(null);
-    try {
-      const found = await listGgufFiles(trimmed);
-      if (found.length === 0) setErr(tx("No .gguf files in this repo."));
-      setFiles(found);
-    } catch (e) {
-      const ex = e as Error & { code?: string };
-      setErr(ex.code === "GATED" ? tx("This repo is gated (login required) — not supported yet.") : ex.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <View style={styles.card}>
-      <Text style={styles.rowDesc}>
-        {tx("Paste any public HuggingFace GGUF repo to list its files and download the quant you want.")}
-      </Text>
-      <View style={styles.hfInputRow}>
-        <TextInput
-          style={styles.hfInput}
-          value={repo}
-          onChangeText={setRepo}
-          placeholder="org/repo-GGUF"
-          placeholderTextColor={colors.textMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnPrimary]} onPress={browse} disabled={loading} activeOpacity={0.7}>
-          {loading ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Text style={styles.btnPrimaryText}>{tx("Browse")}</Text>}
-        </TouchableOpacity>
-      </View>
-      {err && <Text style={styles.rowError}>{err}</Text>}
-      {isReasoningModel(repo) && <Text style={styles.rowError}>{REASONING_MODEL_NOTE}</Text>}
-      {files?.map((f) => (
-        <View key={f.path} style={styles.fileRow}>
-          <View style={{ flex: 1, marginRight: 10 }}>
-            <Text style={styles.fileName} numberOfLines={1}>{f.path.split("/").pop()}</Text>
-            <Text style={styles.fileSize}>{formatBytes(f.sizeBytes)}</Text>
-          </View>
-          <TouchableOpacity accessibilityRole="button"
-            style={[styles.btn, styles.btnPrimary]}
-            onPress={() => onDownload(repo.trim(), f, repo.trim().split("/").pop() ?? "Model")}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.btnPrimaryText}>{tx("Download")}</Text>
-          </TouchableOpacity>
-        </View>
-      ))}
     </View>
   );
 }
@@ -475,29 +402,6 @@ const styles = StyleSheet.create({
   progressTrack: { height: 4, backgroundColor: colors.borderLight, borderRadius: 2, overflow: "hidden", marginBottom: 8 },
   progressFill: { height: "100%", backgroundColor: colors.accent, borderRadius: 2 },
   progressText: { color: colors.textMuted, fontSize: 12 },
-  hfInputRow: { flexDirection: "row", gap: 10, marginTop: spacing.md, alignItems: "center" },
-  hfInput: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    borderRadius: radii.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: colors.textPrimary,
-    fontSize: 14,
-  },
-  fileRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderLight,
-    marginTop: 10,
-  },
-  fileName: { color: colors.textPrimary, fontSize: 13, fontWeight: "500" },
-  fileSize: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
   errorBanner: {
     backgroundColor: colors.accentMuted,
     borderRadius: radii.sm,

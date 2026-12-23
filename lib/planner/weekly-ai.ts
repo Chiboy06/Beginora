@@ -41,8 +41,9 @@ export async function reviewWeek(input: {
 export async function* answers(
   messages: CompletionMessage[],
   options = OPTIONS,
-  { allowTiny = false }: { allowTiny?: boolean } = {},
+  { allowTiny = false, onlineFirst = false, onError }: { allowTiny?: boolean; onlineFirst?: boolean; onError?: (e: unknown) => void } = {},
 ): AsyncGenerator<{ text: string; source: "phone" | "online" }> {
+  if (onlineFirst) yield* onlineAnswer(messages, options, onError);
   if (isLoaded() && (allowTiny || !isTinyModel(getModelInfo().path ?? ""))) {
     try {
       yield { text: (await generate(messages, { ...options, enableThinking: false })).text, source: "phone" };
@@ -50,13 +51,17 @@ export async function* answers(
       // Busy or failed: try the online model.
     }
   }
-  if (prefs.onlineMode !== "off") {
-    try {
-      const settings = await onlineSettings();
-      if (settings.url && settings.model) yield { text: (await remoteGenerate(messages, options, settings)).text, source: "online" };
-    } catch {
-      // Offline or refused: the caller falls back to rules.
-    }
+  if (!onlineFirst) yield* onlineAnswer(messages, options, onError);
+}
+
+async function* onlineAnswer(messages: CompletionMessage[], options: typeof OPTIONS, onError?: (e: unknown) => void): AsyncGenerator<{ text: string; source: "online" }> {
+  if (prefs.onlineMode === "off") return;
+  try {
+    const settings = await onlineSettings();
+    if (settings.url && settings.model) yield { text: (await remoteGenerate(messages, options, settings)).text, source: "online" };
+  } catch (e) {
+    // Offline or refused: the caller tries the next option.
+    onError?.(e);
   }
 }
 

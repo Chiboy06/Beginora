@@ -288,6 +288,8 @@ export const useModelStore = create<ModelState>((set, get) => ({
     await unloadEmbeddingModel().catch(() => {});
     await setModelRole(id, role);
     await get().refresh();
+    // "Use for chat" means use it now, not after a second button.
+    if (role === "primary" && !(await getActiveModel())) await get().activate(id);
   },
 
   remove: async (id: string) => {

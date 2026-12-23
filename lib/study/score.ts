@@ -1,7 +1,7 @@
 // Marks, the weakest-course score and the spaced-review schedule. Pure, so
 // the numbers can be tested and explained to the student.
 
-import type { Mark, PracticeItem, StudyError } from "./types";
+import type { Course, Flashcard, Mark, PracticeItem, StudyError } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -68,6 +68,26 @@ export function rankWeakness(courses: CourseInput[], now: number): Weakness[] {
       return { id: c.id, score: Math.min(1, Math.round(score * 100) / 100), reasons };
     })
     .sort((a, b) => b.score - a.score);
+}
+
+// The course worth time now, why, and how many of its cards are due. Cards that
+// are due come first, then the course that needs it most.
+export function pickFocus(courses: Course[], practice: PracticeItem[], openErrors: StudyError[], cards: Flashcard[], now: number): { course: Course; why: string; due: number } | null {
+  const ranked = rankWeakness(
+    courses.map((c) => ({
+      id: c.id,
+      label: c.code,
+      confidence: c.confidence,
+      accuracies: practice.filter((p) => p.courseId === c.id).map(accuracyOf).filter((a): a is number => a !== null),
+      openErrors: openErrors.filter((e) => e.courseId === c.id).length,
+      examAt: c.examAt,
+    })),
+    now,
+  );
+  const dueIn = (id: string) => cards.filter((c) => c.courseId === id && c.dueAt <= now).length;
+  const pick = ranked.find((r) => dueIn(r.id) > 0) ?? ranked[0];
+  const course = courses.find((c) => c.id === pick?.id);
+  return course && pick ? { course, why: pick.reasons.join(", "), due: dueIn(course.id) } : null;
 }
 
 export type ReviewMode = "fixed" | "adaptive";

@@ -133,3 +133,26 @@ export function isTinyModel(name: string): boolean {
 
 export const TINY_MODEL_NOTE =
   "Quick helper: fast, but it can be wrong on facts. For better answers use Qwen3 1.7B on a phone with 6 GB RAM or more.";
+
+const MB = 1024 * 1024;
+// A Q4 file takes about 0.66 bytes per parameter (measured on Qwen3 and Qwen3.5).
+export const q4Bytes = (params: number): number => params * 0.66;
+// Memory a phone should have for a model file: the file, room to work in, and
+// Android itself. An estimate, close to the figures in the catalog.
+export const minRamFor = (sizeBytes: number): number => Math.round((sizeBytes / MB) * 1.3 + 1500);
+// The largest model worth listing for a phone; 5 billion when its memory is unknown.
+export const maxParamsFor = (totalRamMb: number | null): number =>
+  totalRamMb === null ? 5e9 : Math.max(5e8, (((totalRamMb - 1500) / 1.3) * MB) / 0.66);
+
+const QUANTS = [/Q4_K_M/i, /Q4_K_S/i, /Q4_0/i, /Q5_K_M/i, /Q3_K_M/i];
+// Files that are a whole chat model (not a picture part or one piece of several).
+export const isWholeModel = (path: string): boolean => !/mmproj|imatrix|-\d{5}-of-\d{5}/i.test(path);
+// The file to take: the usual quality for phones, if it fits the memory.
+export function bestFile<T extends { path: string; sizeBytes: number }>(files: T[], totalRamMb: number | null): T | null {
+  const fit = files.filter((f) => isWholeModel(f.path) && ramFit(minRamFor(f.sizeBytes), totalRamMb) !== "insufficient");
+  for (const q of QUANTS) {
+    const hit = fit.find((f) => q.test(f.path));
+    if (hit) return hit;
+  }
+  return null;
+}

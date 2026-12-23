@@ -15,7 +15,7 @@
 import { getDatabase, getDocumentChunks } from "../storage/database";
 import { getNotes, getPractice } from "./db";
 import { getReadyMaterials, useStudyJob } from "./materials";
-import { studyWrite } from "./ai";
+import { MATH_RULE, studyWrite } from "./ai";
 import { tx } from "../ui/tr";
 
 export const SECTION_CHARS = 3000;
@@ -96,9 +96,9 @@ export async function reduceToFit(
 }
 
 const BULLETS =
-  "You summarise one section of a university lecture file for a student. Write 5 to 8 short bullet points of what this section teaches: definitions, key facts, formulas in words, and steps. No introduction.";
+  "You summarise one section of a university lecture file for a student. Write 5 to 8 short bullet points of what this section teaches: definitions, key facts, formulas and steps. State the facts themselves; never write about 'the section' or 'the document'. No introduction. " + MATH_RULE;
 const MERGE =
-  "Merge these notes about one university course into one shorter set of bullet points. Keep every distinct idea, drop repeats. No introduction.";
+  "Merge these notes about one university course into one shorter set of bullet points. Keep every distinct idea and every formula, drop repeats. No introduction. " + MATH_RULE;
 
 // --- Per file ---
 
@@ -130,9 +130,10 @@ export async function summariseDocument(
   course: string,
   onProgress: (label: string) => void,
   token: CancelToken,
+  redo = false, // write the summary again from the saved section notes
 ): Promise<DocSummary> {
   const saved = await getDocSummary(doc.id);
-  if (saved.state === "done") return saved;
+  if (saved.state === "done" && !redo) return saved;
   const chunks = await getDocumentChunks(doc.id);
   // Chunks overlap by a few hundred characters; that repetition is harmless here.
   const secs = sections(chunks.map((c) => (c.page ? `[${c.page}] ${c.text}` : c.text)));
@@ -141,7 +142,8 @@ export async function summariseDocument(
     for (let i = s.parts.length; i < secs.length; i++) {
       if (token.cancelled) throw new CancelledError();
       onProgress(`${doc.filename}: section ${i + 1} of ${secs.length}`);
-      const r = await studyWrite(`${BULLETS}\nCourse: ${course}.`, secs[i], { maxTokens: 300, temperature: 0.3 });
+      const r = await studyWrite(`${BULLETS}\nCourse: ${course}.`, secs[i], { maxTokens: 400, temperature: 0.3 }, 1); // 1: a near-empty page must not stop the file
+      if (token.cancelled) throw new CancelledError(); // cut short: not a whole section
       s.parts.push(r.text);
       await saveDocSummary(s);
     }
@@ -149,15 +151,17 @@ export async function summariseDocument(
     const merged = await reduceToFit(s.parts, async (g) => (await studyWrite(MERGE, g.join("\n\n"), { maxTokens: 500, temperature: 0.3 })).text, token);
     if (token.cancelled) throw new CancelledError();
     const r = await studyWrite(
-      `Write a summary of this ${course} lecture file "${doc.filename}" for a student: at most 400 words of plain prose. ` +
+      `These are notes from the ${course} lecture file "${doc.filename}". Write a study summary that teaches the subject itself: at most 500 words, under a short heading for each main idea, explaining what it means and giving its key formulas with their symbols named. Never write 'this document' or describe the file. ${MATH_RULE} ` +
         "Then a line 'Topics:' followed by the topics it covers, one per line, in teaching order.",
       merged.join("\n\n"),
-      { maxTokens: 700, temperature: 0.3 },
+      { maxTokens: 900, temperature: 0.3 },
       60,
     );
+    if (token.cancelled) throw new CancelledError();
     const { summary, topics } = splitTopics(r.text);
     Object.assign(s, { summary, topics, state: "done" as const });
-  } catch (err) {
+  } catch (e) {
+    const err = token.cancelled ? new CancelledError() : e;
     s.state = err instanceof CancelledError ? "running" : "failed";
     await saveDocSummary(s);
     throw err;
@@ -195,6 +199,7 @@ export async function summariseCourse(
   course: { id: string; code: string; title: string; examAt: number | null },
   onProgress: (label: string) => void,
   token: CancelToken,
+  redo = false,
 ): Promise<CourseSummary> {
   const setJob = useStudyJob.getState().set;
   try {
@@ -206,7 +211,7 @@ export async function summariseCourse(
         setJob(`Summarising ${course.code}: ${text}`);
         onProgress(text);
       };
-      const s = await summariseDocument(files[i], course.code, label, token);
+      const s = await summariseDocument(files[i], course.code, label, token, redo);
       if (s.summary) inputs.push(`${files[i].filename}:\n${s.summary}${s.topics.length ? `\nTopics: ${s.topics.join(", ")}` : ""}`);
     }
     for (const n of await getNotes(course.id)) {
@@ -224,13 +229,14 @@ export async function summariseCourse(
     const exam = course.examAt ? `The exam is on ${new Date(course.examAt).toDateString()}.` : "";
     const r = await studyWrite(
       `You write the study summary of the university course ${course.code} ${course.title}. ${exam}\n` +
-        "Write: an overview of 300 to 600 words in plain prose; then a line 'Topics:' with the topics one per line in teaching order; " +
+        "Write: a summary of 300 to 600 words that teaches the subject itself, under a short heading for each main idea, with its key formulas and their symbols named; never write 'this document' or describe the files. " + MATH_RULE + " Then a line 'Topics:' with the topics one per line in teaching order; " +
         "then a line 'Likely in the exam:' with the 5 to 10 ideas most likely to be examined, one per line." +
         (past.length ? `\nPast exam questions for this course:\n${past.join("\n")}` : ""),
       merged.join("\n\n"),
       { maxTokens: 1100, temperature: 0.3 },
       100,
     );
+    if (token.cancelled) throw new CancelledError();
     const { topics } = splitTopics(r.text);
     const out: CourseSummary = { summary: r.text.trim(), topics, sources: await courseSources(course.id), updatedAt: Date.now() };
     const d = await getDatabase();
@@ -239,6 +245,8 @@ export async function summariseCourse(
       course.id, out.summary, JSON.stringify(out.topics), JSON.stringify(out.sources), out.updatedAt,
     );
     return out;
+  } catch (e) {
+    throw token.cancelled ? new CancelledError() : e;
   } finally {
     setJob(null);
   }

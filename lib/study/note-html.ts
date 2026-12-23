@@ -2,13 +2,10 @@
 // a WebView. KaTeX writes MathML, which Android's WebView draws itself, so no
 // fonts or stylesheets are fetched and notes work offline.
 
+import { MATH, normalizeMath } from "./math";
 import { parseMarkdown, type Block, type Inline } from "../markdown/parse";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-// Display $$...$$ first, then inline $...$: no space just inside the dollars
-// and no digit right after, so "$5 and $10" stays money.
-const MATH = /\$\$([\s\S]+?)\$\$|\$(?!\s)((?:\\\$|[^$\n])+?)(?<!\s)\$(?!\d)/g;
 
 function renderMath(tex: string, display: boolean): string {
   try {
@@ -55,7 +52,7 @@ export function noteBodyHtml(md: string): string {
     .map((part, i) =>
       i % 2 === 1
         ? part
-        : part.replace(MATH, (_, display: string | undefined, inl: string | undefined) => {
+        : normalizeMath(part).replace(MATH, (_, display: string | undefined, inl: string | undefined) => {
             math.push(renderMath((display ?? inl ?? "").trim(), display !== undefined));
             // A private-use character survives Markdown parsing and escaping untouched.
             return `${math.length - 1}`;
@@ -66,10 +63,10 @@ export function noteBodyHtml(md: string): string {
   return html.replace(/(\d+)/g, (_, i: string) => math[Number(i)] ?? "");
 }
 
-export function notePageHtml(md: string, c: { text: string; muted: string; codeBg: string; accent: string }): string {
+export function notePageHtml(md: string, c: { text: string; muted: string; codeBg: string; accent: string; size?: number }): string {
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-body{margin:0;padding:0 2px;font:16px/1.5 -apple-system,Roboto,sans-serif;color:${c.text};background:transparent;word-wrap:break-word}
+body{margin:0;padding:0 2px;font:${c.size ?? 16}px/1.5 -apple-system,Roboto,sans-serif;color:${c.text};background:transparent;word-wrap:break-word}
 h2,h3,h4,h5,h6{margin:.8em 0 .3em;line-height:1.25}
 pre{background:${c.codeBg};padding:10px;border-radius:10px;overflow-x:auto;font-size:13px}
 code{font-family:monospace;background:${c.codeBg};padding:1px 4px;border-radius:4px}

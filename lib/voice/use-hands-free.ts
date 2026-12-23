@@ -193,13 +193,21 @@ export function useHandsFree() {
     if (spokenUpToRef.current === 0) rest = toSpeech(last.content);
     // The final reply can be tidied after streaming; only speak a true continuation.
     else rest = full.startsWith(spokenTextRef.current) ? full.slice(spokenTextRef.current.length).trim() : "";
+    // The screen being opened has its own microphone and voice.
+    if (useChatStore.getState().openRoute) {
+      setTimeout(() => {
+        stop();
+        say1(rest);
+      }, 0);
+      return;
+    }
     turnCompleteRef.current = true;
     if (rest || ask) say(`${rest}${ask}`.trim());
     else if (queuedRef.current === 0) {
       setSpeaking(false);
       listenRef.current();
     }
-  }, [isGenerating, messages, pendingConfirmation, say]);
+  }, [isGenerating, messages, pendingConfirmation, say, stop]);
 
   const start = useCallback(() => {
     activeRef.current = true;
