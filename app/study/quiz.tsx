@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { Button, Card, Chip, SectionTitle, kit } from "../../components/Kit";
+import { MathText } from "../../components/study/MathText";
+import { mathToText } from "../../lib/study/math";
 import { GlassScreen } from "../../components/GlassSurface";
 import { logFinished } from "../../lib/storage/database";
 import { deletePractice, getCourse, getQuiz, getQuizItems, logError, makeCard, saveCard, savePractice, saveQuiz, saveQuizWithItems } from "../../lib/study/db";
@@ -33,11 +35,11 @@ const answerText = (solution: string | null) => solution?.split("\n\nWhy: ")[0] 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 export default function QuizScreen() {
-  const { courseId, id } = useLocalSearchParams<{ courseId: string; id?: string }>();
+  const { courseId, id, go, count, topic, documentId } = useLocalSearchParams<{ courseId: string; id?: string; go?: string; count?: string; topic?: string; documentId?: string }>();
   const router = useRouter();
   const [course, setCourse] = useState<Course | null>(null);
   const [files, setFiles] = useState<DocumentRecord[]>([]);
-  const [setup, setSetup] = useState<QuizSetup>({ mode: "quiz", count: 10, kinds: "mixed", documentIds: [], topics: [], minutes: 15 });
+  const [setup, setSetup] = useState<QuizSetup>({ mode: "quiz", count: Number(count) || 10, kinds: "mixed", documentIds: documentId ? [documentId] : [], topics: topic ? [topic] : [], minutes: 15 });
   const [stage, setStage] = useState<Stage>("setup");
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [items, setItems] = useState<PracticeItem[]>([]);
@@ -93,6 +95,14 @@ export default function QuizScreen() {
       setBusy(null);
     }
   };
+
+  // Asked for in Talk ("quiz me on ..."): start once, by itself.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (go !== "1" || !course || asked.current) return;
+    asked.current = true;
+    void make();
+  });
 
   const drop = (item: PracticeItem) => {
     setItems((all) => all.filter((x) => x.id !== item.id));
@@ -278,11 +288,11 @@ export default function QuizScreen() {
             <Text style={kit.muted}>{tx("Check the questions before you start. Delete any that look wrong: a small model can make mistakes.")}</Text>
             {items.map((p, i) => (
               <Card key={p.id} style={{ gap: spacing.xs }}>
-                <Text style={styles.q}>{`${i + 1}. ${p.question}`}</Text>
+                <MathText plain style={styles.q}>{`${i + 1}. ${p.question}`}</MathText>
                 {p.choices?.map((c, j) => (
-                  <Text key={j} style={[styles.body, LETTERS[j] === rightLetter(p) && styles.right]}>{`${LETTERS[j]}) ${c}`}</Text>
+                  <MathText plain key={j} style={[styles.body, LETTERS[j] === rightLetter(p) && styles.right]}>{`${LETTERS[j]}) ${c}`}</MathText>
                 ))}
-                {p.kind === "short" && <Text style={styles.body}>{tx("Answer: {0}", answerText(p.solution))}</Text>}
+                {p.kind === "short" && <MathText plain style={styles.body}>{tx("Answer: {0}", answerText(p.solution))}</MathText>}
                 <View style={kit.chips}>
                   {sourceChip(p)}
                   <Button label={tx("Delete")} kind="danger" onPress={() => drop(p)} />
@@ -296,7 +306,7 @@ export default function QuizScreen() {
         {stage === "take" && item && (
           <>
             <Text style={kit.muted}>{tx("Question {0} of {1}", at + 1, items.length)}</Text>
-            <Text style={styles.q} accessibilityRole="header">{item.question}</Text>
+            <MathText key={item.id} header style={styles.q} size={18}>{item.question}</MathText>
             {item.kind === "mcq" &&
               item.choices?.map((c, j) => {
                 const letter = LETTERS[j];
@@ -304,14 +314,14 @@ export default function QuizScreen() {
                 const right = shown && letter === rightLetter(item);
                 return (
                   <TouchableOpacity
-                    key={j}
+                    key={item.id + letter}
                     onPress={() => answerChoice(letter)}
                     accessibilityRole="radio"
                     accessibilityState={{ selected: picked }}
-                    accessibilityLabel={`${letter}, ${c}${right ? tx(", right answer") : ""}`}
+                    accessibilityLabel={`${letter}, ${mathToText(c)}${right ? tx(", right answer") : ""}`}
                     style={[styles.choice, picked && styles.picked, right && styles.rightBox]}
                   >
-                    <Text style={styles.body}>{`${letter})  ${c}`}</Text>
+                    <MathText style={styles.body}>{`${letter})  ${c}`}</MathText>
                   </TouchableOpacity>
                 );
               })}
@@ -324,8 +334,8 @@ export default function QuizScreen() {
             {shown && (
               <Card style={{ gap: spacing.xs }}>
                 <Text style={styles.q}>{item.mark === "got" ? tx("Right") : item.mark === "partly" ? tx("Partly right") : tx("Not quite")}</Text>
-                {item.kind === "short" && <Text style={styles.body}>{tx("Model answer: {0}", answerText(item.solution))}</Text>}
-                {why(item.solution) && <Text style={styles.body}>{why(item.solution)}</Text>}
+                {item.kind === "short" && <MathText style={styles.body}>{tx("Model answer: {0}", answerText(item.solution))}</MathText>}
+                {why(item.solution) && <MathText style={styles.body}>{why(item.solution)!}</MathText>}
                 {item.kind === "short" && (
                   <View style={kit.chips}>
                     {MARKS.map((m) => (
@@ -350,9 +360,9 @@ export default function QuizScreen() {
             {items.some((x) => x.mark !== "got") && <Button label={tx("Make flashcards from what I missed")} icon="albums-outline" kind="secondary" onPress={() => void cardsFromMissed()} />}
             {items.map((p, i) => (
               <Card key={p.id} style={{ gap: spacing.xs }}>
-                <Text style={styles.q}>{`${i + 1}. ${p.question}`}</Text>
+                <MathText plain style={styles.q}>{`${i + 1}. ${p.question}`}</MathText>
                 <Text style={styles.body}>{tx("Your answer: {0}", p.answer ?? "none")}</Text>
-                <Text style={styles.body}>{tx("Right answer: {0}", p.kind === "mcq" && p.choices ? `${rightLetter(p)}) ${p.choices[LETTERS.indexOf(rightLetter(p))] ?? ""}` : answerText(p.solution))}</Text>
+                <MathText plain style={styles.body}>{tx("Right answer: {0}", p.kind === "mcq" && p.choices ? `${rightLetter(p)}) ${p.choices[LETTERS.indexOf(rightLetter(p))] ?? ""}` : answerText(p.solution))}</MathText>
                 <View style={kit.chips}>
                   {MARKS.map((m) => (
                     <Chip

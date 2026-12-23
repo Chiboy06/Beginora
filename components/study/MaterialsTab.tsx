@@ -9,6 +9,9 @@ import { FileRow, pickAndAdd } from "../FileList";
 import { getMaterials, removeMaterial } from "../../lib/study/materials";
 import { isReady, useImports } from "../../lib/documents/importer";
 import { CancelledError, courseSources, getCourseSummary, isStale, summariseCourse, type CourseSummary } from "../../lib/study/summarise";
+import { MathNote } from "../MathNote";
+import { MathText } from "./MathText";
+import { stopStudyAi } from "../../lib/study/ai";
 import { getCourse, saveCourse } from "../../lib/study/db";
 import type { DocumentRecord } from "../../lib/storage/database";
 import type { Course } from "../../lib/study/types";
@@ -23,7 +26,13 @@ export function MaterialsTab({ course, onCourse }: { course: Course; onCourse: (
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const token = useRef({ cancelled: false });
+  const token = useRef({ cancelled: true }) /* true: nothing running */;
+
+  const stop = useCallback(() => {
+    if (token.current.cancelled) return;
+    token.current.cancelled = true;
+    stopStudyAi();
+  }, []);
 
   const load = useCallback(() => {
     void (async () => {
@@ -36,7 +45,7 @@ export function MaterialsTab({ course, onCourse }: { course: Course; onCourse: (
   useFocusEffect(load);
   useEffect(load, [load, version]);
   // The summary stops when the course is closed; finished parts are saved.
-  useEffect(() => () => void (token.current.cancelled = true), []);
+  useEffect(() => stop, [stop]);
 
   const ready = (files ?? []).filter(isReady);
   const found = [...new Set([...(summary?.topics ?? []), ...ready.flatMap((f) => f.topics ?? [])])].filter((t) => !course.topics.some((x) => x.toLowerCase() === t.toLowerCase()));
@@ -58,11 +67,12 @@ export function MaterialsTab({ course, onCourse }: { course: Course; onCourse: (
     token.current = { cancelled: false };
     setBusy(tx("Starting…"));
     try {
-      await summariseCourse(course, setBusy, token.current);
+      await summariseCourse(course, setBusy, token.current, !!summary && !stale);
       setOpen(true);
     } catch (e) {
       if (!(e instanceof CancelledError)) Alert.alert(tx("Course summary"), e instanceof Error ? e.message : String(e));
     } finally {
+      token.current.cancelled = true;
       setBusy(null);
       load();
     }
@@ -108,7 +118,7 @@ export function MaterialsTab({ course, onCourse }: { course: Course; onCourse: (
         {summary && stale && <Text style={[kit.muted, { color: colors.warning }]}>{tx("Out of date: files or notes changed since it was made.")}</Text>}
         {summary && (
           <>
-            <Text style={styles.body} numberOfLines={open ? undefined : 6} selectable>{summary.summary}</Text>
+            {open ? <MathNote body={summary.summary} /> : <MathText plain style={styles.body} numberOfLines={6}>{summary.summary}</MathText>}
             <Button label={open ? tx("Show less") : tx("Read all")} kind="quiet" onPress={() => setOpen(!open)} />
           </>
         )}
@@ -116,7 +126,7 @@ export function MaterialsTab({ course, onCourse }: { course: Course; onCourse: (
           <View style={styles.busy}>
             <ActivityIndicator color={colors.accent} />
             <Text style={[kit.muted, styles.flex]} accessibilityLiveRegion="polite">{busy}</Text>
-            <Button label={tx("Stop")} kind="quiet" onPress={() => (token.current.cancelled = true)} />
+            <Button label={tx("Stop")} kind="quiet" onPress={stop} />
           </View>
         ) : (
           <Button label={summary ? (stale ? tx("Update summary") : tx("Rebuild summary")) : tx("Summarise this course")} kind="secondary" icon="sparkles-outline" onPress={() => void summarise()} />

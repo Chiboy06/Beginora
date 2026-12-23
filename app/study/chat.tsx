@@ -8,6 +8,9 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Speech from "expo-speech";
 import { Button, kit } from "../../components/Kit";
+import { MathNote } from "../../components/MathNote";
+import { hasMath } from "../../lib/study/math";
+import { toSpeak } from "../../lib/study/speech";
 import { GlassScreen } from "../../components/GlassSurface";
 import { addChat, clearChat, getChat, getCourse } from "../../lib/study/db";
 import { courseChat } from "../../lib/study/ai";
@@ -72,7 +75,7 @@ export default function CourseChatScreen() {
         setMessages([...history, reply]);
         if (speak && here.current) {
           Speech.stop();
-          Speech.speak(r.text.replace(/\[\d+(?:\s*,\s*\d+)*\]/g, ""));
+          Speech.speak(toSpeak(r.text.replace(/\[\d+(?:\s*,\s*\d+)*\]/g, "")));
         }
       } catch (e) {
         if (here.current) Alert.alert(tx("Course chat"), e instanceof Error ? e.message : String(e));
@@ -124,7 +127,7 @@ export default function CourseChatScreen() {
         )}
         {messages.map((m) => (
           <View key={m.id} style={[styles.bubble, m.role === "student" ? styles.me : styles.tutor]}>
-            <Text style={[styles.text, m.role === "student" && { color: colors.onAccent }]} selectable>{m.text}</Text>
+            {m.role === "student" ? <Text style={[styles.text, { color: colors.onAccent }]} selectable>{m.text}</Text> : hasMath(m.text) ? <MathNote body={m.text} /> : <Text style={styles.text} selectable>{m.text}</Text>}
             {m.cites.length > 0 && (
               <View style={kit.chips}>
                 {m.cites.map((c, i) => (

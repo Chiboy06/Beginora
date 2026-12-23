@@ -38,6 +38,8 @@ export default function ImportScreen() {
       setDrafts(r.events);
       setSource(r.source === "rules" ? "" : tx("Read with the {0} model. Check each line.", r.source));
       if (!r.events.length) Alert.alert(tx("No classes found"), tx("Try one class per line, for example: CSC201 lecture Mon and Thu 8:30 to 11 in LT2."));
+    } catch (e) {
+      Alert.alert(tx("Timetable"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }

@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import type { Message } from "../lib/orchestrator/types";
 import { Ionicons } from "@expo/vector-icons";
 import { Markdown } from "./Markdown";
+import { mathToText } from "../lib/study/math";
 import { reportAnswer } from "../lib/ui/report";
 import { tx } from "../lib/ui/tr";
 import { colors, radii, typography } from "../lib/theme";
@@ -91,7 +92,7 @@ export const ChatBubble = React.memo(function ChatBubble({
           isUser ? (
             <Text style={[styles.text, styles.textUser]}>{content}</Text>
           ) : (
-            <Markdown content={content} color={colors.assistantText} />
+            <Markdown content={mathToText(content)} color={colors.assistantText} />
           )
         ) : null}
 

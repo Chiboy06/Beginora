@@ -79,10 +79,35 @@ export function decodeXmlEntities(s: string): string {
     .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCharCode(parseInt(n, 16)));
 }
 
+// Office equations (OMML) as $LaTeX$, so fractions, powers and roots survive.
+// Anything unusual keeps its letters and loses only its layout.
+function mathToTex(omml: string): string {
+  let s = omml
+    .replace(/<m:naryPr>[\s\S]*?<\/m:naryPr>/g, (p) => p.match(/<m:chr\b[^>]*m:val="([^"]*)"/)?.[1] ?? "∫") // which sign: sum or integral
+    .replace(/<m:(\w+Pr)\b[^>]*(?:\/>|>[\s\S]*?<\/m:\1>)/g, "")
+    .replace(/<m:(deg|sub|sup|e|num|den)\b[^>]*\/>/g, "<m:$1></m:$1>")
+    .replace(/<(?!\/?m:(?:f|num|den|sSup|sSub|sSubSup|rad|deg|nary|d|e|sub|sup)>)[^>]+>/g, "");
+  const x = "([^<]*)";
+  for (let before = ""; before !== s; ) {
+    before = s;
+    s = s
+      .replace(new RegExp(`<m:f><m:num>${x}</m:num><m:den>${x}</m:den></m:f>`, "g"), "\\frac{$1}{$2}")
+      .replace(new RegExp(`<m:sSup><m:e>${x}</m:e><m:sup>${x}</m:sup></m:sSup>`, "g"), "{$1}^{$2}")
+      .replace(new RegExp(`<m:sSub><m:e>${x}</m:e><m:sub>${x}</m:sub></m:sSub>`, "g"), "{$1}_{$2}")
+      .replace(new RegExp(`<m:sSubSup><m:e>${x}</m:e><m:sub>${x}</m:sub><m:sup>${x}</m:sup></m:sSubSup>`, "g"), "{$1}_{$2}^{$3}")
+      .replace(new RegExp(`<m:rad>(?:<m:deg>${x}</m:deg>)?<m:e>${x}</m:e></m:rad>`, "g"), (_, deg: string | undefined, e: string) => `\\sqrt${deg ? `[${deg}]` : ""}{${e}}`)
+      .replace(new RegExp(`<m:nary>${x}<m:sub>${x}</m:sub><m:sup>${x}</m:sup><m:e>${x}</m:e></m:nary>`, "g"), "$1_{$2}^{$3} $4")
+      .replace(new RegExp(`<m:d><m:e>${x}</m:e></m:d>`, "g"), "($1)");
+  }
+  return `$${s.replace(/<[^>]+>/g, "").trim()}$`;
+}
+const withMath = (xml: string, wrap: (tex: string) => string) =>
+  xml.replace(/<m:oMath\b[^>]*>([\s\S]*?)<\/m:oMath>/g, (_, m: string) => wrap(mathToTex(m)));
+
 // Text of one PowerPoint slide (or its speaker notes): each <a:p> paragraph on
 // its own line, the text runs <a:t> joined, entities decoded.
 export function slideXmlToText(xml: string): string {
-  const paras = xml.split(/<\/a:p>/).map((p) =>
+  const paras = withMath(xml, (tex) => `<a:t>${tex}</a:t>`).split(/<\/a:p>/).map((p) =>
     decodeXmlEntities([...p.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map((m) => m[1]).join("")).trim(),
   );
   return paras.filter(Boolean).join("\n");
@@ -101,7 +126,7 @@ export function slideOrder(paths: string[], folder: "slides" | "notesSlides"): {
 // Convert a WordprocessingML body to plain text: paragraph/line/tab tags become
 // whitespace, everything else is stripped, entities decoded.
 export function docxXmlToText(xml: string): string {
-  let text = xml
+  let text = withMath(xml, (tex) => tex)
     .replace(/<w:tab\b[^>]*\/?>/g, "\t")
     .replace(/<w:br\b[^>]*\/?>/g, "\n")
     .replace(/<\/w:p>/g, "\n\n")

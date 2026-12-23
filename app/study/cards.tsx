@@ -9,12 +9,14 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Speech from "expo-speech";
 import { Button, Card, Chip, SectionTitle, kit } from "../../components/Kit";
 import { ProgressBar } from "../../components/FileList";
+import { MathText } from "../../components/study/MathText";
+import { toSpeak } from "../../lib/study/speech";
 import { GlassScreen } from "../../components/GlassSurface";
 import { buildDeck } from "../../lib/study/deck";
 import { getReadyMaterials } from "../../lib/study/materials";
 import { useImports } from "../../lib/documents/importer";
 import { deleteCard, getCards, getCourse, makeCard, saveCard } from "../../lib/study/db";
-import { suggestPicture } from "../../lib/study/ai";
+import { stopStudyAi, suggestPicture } from "../../lib/study/ai";
 import { nextReview } from "../../lib/study/score";
 import { prefs } from "../../lib/store/prefs";
 import type { DocumentRecord } from "../../lib/storage/database";
@@ -26,14 +28,19 @@ import { nowMs } from "../../lib/study/recurrence";
 type Mode = "review" | "palace" | "all";
 
 export default function CardsScreen() {
-  const { courseId, make } = useLocalSearchParams<{ courseId: string; make?: string }>();
+  const { courseId, make, go, count, topic, documentId } = useLocalSearchParams<{ courseId: string; make?: string; go?: string; count?: string; topic?: string; documentId?: string }>();
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [course, setCourse] = useState<Course | null>(null);
   const [files, setFiles] = useState<DocumentRecord[]>([]);
-  const [deck, setDeck] = useState<{ count: number; documentId: string | null; topics: string[] }>({ count: 10, documentId: null, topics: [] });
+  const [deck, setDeck] = useState<{ count: number; documentId: string | null; topics: string[] }>({ count: Number(count) || 10, documentId: documentId ?? null, topics: topic ? [topic] : [] });
   const [making, setMaking] = useState<{ made: number; of: number } | null>(null);
   const [adding, setAdding] = useState(make === "1");
-  const token = useRef({ cancelled: false });
+  const token = useRef({ cancelled: true }); // true: nothing running
+  const stop = useCallback(() => {
+    if (token.current.cancelled) return;
+    token.current.cancelled = true;
+    stopStudyAi();
+  }, []);
   const version = useImports((s) => s.version);
   const code = course?.code ?? "";
   const [mode, setMode] = useState<Mode>("review");
@@ -55,10 +62,10 @@ export default function CardsScreen() {
   useEffect(load, [load, version]);
   useEffect(
     () => () => {
-      token.current.cancelled = true;
+      stop();
       void Speech.stop();
     },
-    [],
+    [stop],
   );
 
   const makeDeck = async () => {
@@ -74,10 +81,19 @@ export default function CardsScreen() {
     } catch (e) {
       Alert.alert(tx("Cards"), e instanceof Error ? e.message : String(e));
     } finally {
+      token.current.cancelled = true;
       setMaking(null);
       load();
     }
   };
+
+  // Asked for in Talk ("make 5 cards from ..."): start once, by itself.
+  const started = useRef(false);
+  useEffect(() => {
+    if (go !== "1" || !course || started.current) return;
+    started.current = true;
+    void makeDeck();
+  });
 
   const due = cards.filter((c) => c.dueAt <= now);
   const card = due[0];
@@ -109,6 +125,8 @@ export default function CardsScreen() {
       const p = await suggestPicture(form.front, form.back, form.place || null);
       if (p) setForm({ ...form, picture: p });
       else Alert.alert(tx("Picture"), tx("No model is available to suggest one. Make your own: the stranger, the better."));
+    } catch (e) {
+      Alert.alert(tx("Picture"), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -132,13 +150,13 @@ export default function CardsScreen() {
               <TouchableOpacity onPress={() => setShown((s) => !s)} accessibilityRole="button" accessibilityLabel={shown ? tx("Hide the answer") : tx("Show the answer")}>
                 <Card style={styles.flash}>
                   <Text style={kit.fieldLabel}>{shown ? tx("Answer") : tx("Cue")}</Text>
-                  <Text style={styles.big}>{shown ? card.back : card.front}</Text>
+                  <MathText key={card.id + shown} style={styles.big} size={20}>{shown ? card.back : card.front}</MathText>
                   {shown && card.topic ? <Text style={kit.muted}>{tx("From:")} {card.topic}</Text> : null}
                   {shown && card.picture ? <Text style={kit.muted}>{tx("Picture:")} {card.picture}</Text> : null}
                   {!shown && <Text style={kit.muted}>{tx("Say the answer, then tap to check.")}</Text>}
                 </Card>
               </TouchableOpacity>
-              <Button label={tx("Read aloud")} kind="quiet" icon="volume-high-outline" onPress={() => (Speech.stop(), Speech.speak(shown ? card.back : card.front))} />
+              <Button label={tx("Read aloud")} kind="quiet" icon="volume-high-outline" onPress={() => (Speech.stop(), Speech.speak(toSpeak(shown ? card.back : card.front)))} />
               {shown && (
                 <View style={styles.row}>
                   <Button label={tx("Not yet")} kind="secondary" onPress={() => void mark("missed")} style={styles.flex} />
@@ -158,8 +176,8 @@ export default function CardsScreen() {
               <Text style={kit.muted}>{tx("Walk your route in order. At each place, see the picture, then recall the answer.")}</Text>
               <Card style={styles.flash}>
                 <Text style={kit.fieldLabel}>{tx("Stop")} {Math.min(palaceAt, palace.length - 1) + 1} {tx("of")} {palace.length}: {p.place}</Text>
-                <Text style={styles.big}>{p.picture || p.front}</Text>
-                {shown && <Text style={styles.answer}>{p.front} — {p.back}</Text>}
+                <MathText style={styles.big} size={20}>{p.picture || p.front}</MathText>
+                {shown && <MathText style={styles.answer}>{`${p.front} — ${p.back}`}</MathText>}
               </Card>
               <View style={styles.row}>
                 <Button label={tx("Back")} kind="secondary" onPress={() => (setShown(false), setPalaceAt(Math.max(0, palaceAt - 1)))} style={styles.flex} />
@@ -174,8 +192,8 @@ export default function CardsScreen() {
           cards.map((c) => (
             <View key={c.id} style={styles.item}>
               <View style={styles.flex}>
-                <Text style={styles.text}>{c.front}</Text>
-                <Text style={kit.muted}>{c.back}</Text>
+                <MathText plain style={styles.text}>{c.front}</MathText>
+                <MathText plain style={kit.muted}>{c.back}</MathText>
                 {c.place ? <Text style={kit.muted}>{tx("At")} {c.place}{c.picture ? `: ${c.picture}` : ""}</Text> : null}
               </View>
               <TouchableOpacity onPress={() => void deleteCard(c.id).then(load)} accessibilityRole="button" accessibilityLabel={tx("Delete card")} style={styles.icon}>
@@ -193,7 +211,7 @@ export default function CardsScreen() {
             <Text style={styles.text} accessibilityLiveRegion="polite">{tx("{0} of {1} cards made", making.made, making.of)}</Text>
             <ProgressBar value={making.made / making.of} label={tx("Cards made")} />
             <Text style={kit.muted}>{tx("Each one is saved as it is made. A phone model takes a while.")}</Text>
-            <Button label={tx("Stop")} kind="quiet" onPress={() => (token.current.cancelled = true)} />
+            <Button label={tx("Stop")} kind="quiet" onPress={stop} />
           </Card>
         ) : (
           <Card style={{ gap: spacing.sm }}>

@@ -2,7 +2,7 @@
 // own key. Alarms, reminders and tasks always stay on the phone.
 
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { Button, Card, Chip, SectionTitle, kit } from "../components/Kit";
 import { GlassScreen } from "../components/GlassSurface";
 import { prefs } from "../lib/store/prefs";
@@ -12,10 +12,10 @@ import { colors, spacing } from "../lib/theme";
 
 // Starting points only; the user can type any OpenAI-compatible address.
 const PROVIDERS = [
-  { label: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.1-8b-instruct" },
-  { label: "Groq", url: "https://api.groq.com/openai/v1", model: "llama-3.1-8b-instant" },
-  { label: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
-  { label: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.0-flash" },
+  { label: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite", keys: "https://aistudio.google.com/apikey", models: "https://aistudio.google.com/docs/pricing" },
+  { label: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "openrouter/free", keys: "https://openrouter.ai/settings/keys", models: "https://openrouter.ai/models?max_price=0" },
+  { label: "Groq", url: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-20b", keys: "https://console.groq.com/keys", models: "https://console.groq.com/docs/models" },
+  { label: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-4o-mini", keys: "https://platform.openai.com/api-keys", models: "https://platform.openai.com/docs/pricing" },
   { label: "On my network", url: "http://192.168.1.10:1234/v1", model: "local-model" },
 ];
 
@@ -39,6 +39,7 @@ export default function OnlineAiScreen() {
     getOnlineKey().then((k) => setHasKey(!!k)).catch(() => {});
   }, []);
 
+  const provider = PROVIDERS.find((p) => p.url === baseUrl);
   const urlOk = !baseUrl.trim() || chatCompletionsUrl(baseUrl) !== null;
 
   const save = async () => {
@@ -89,6 +90,15 @@ export default function OnlineAiScreen() {
             <Chip key={p.label} label={tx(p.label)} selected={baseUrl === p.url} onPress={() => { setBaseUrl(p.url); setModel(p.model); }} />
           ))}
         </View>
+        {provider?.keys && (
+          <>
+            <Text style={kit.muted}>{tx("Copy your key on their site, come back here and paste it below. Free plans have limits, and may use what you send to improve their models.")}</Text>
+            <View style={kit.chips}>
+              <Chip label={tx("Get a key")} onPress={() => void Linking.openURL(provider.keys)} />
+              <Chip label={tx("See models and prices")} onPress={() => void Linking.openURL(provider.models)} />
+            </View>
+          </>
+        )}
         <Card style={{ gap: spacing.sm }}>
           <Text style={kit.muted}>{tx("Address (OpenAI-compatible, https)")}</Text>
           <TextInput
@@ -109,7 +119,7 @@ export default function OnlineAiScreen() {
             onChangeText={setModel}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder={tx("e.g. llama-3.1-8b-instant")}
+            placeholder={tx("e.g. gemini-3.5-flash-lite")}
             placeholderTextColor={colors.textPlaceholder}
             style={kit.input}
             accessibilityLabel={tx("Model name")}

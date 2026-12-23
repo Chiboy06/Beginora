@@ -1,6 +1,6 @@
 {
   "name": "beginora",
-  "version": "0.2.21",
+  "version": "0.2.22",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",

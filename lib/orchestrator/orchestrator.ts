@@ -157,6 +157,15 @@ export async function processMessage(
     smallTalkReply(userText, prefs.userName, history.filter((m) => m.role === "assistant").length);
   if (instant) return { type: "text", content: instant };
 
+  // Study requests open the screen that does the work. A failure here must not
+  // lose the message: it goes on to the model. Loaded when needed, so the chat
+  // path does not pull in Study's storage and native modules at start.
+  const study = await import("../study/agent").then((m) => m.studyTurn(userText)).catch((err) => {
+    console.warn("[Orchestrator] Study request failed:", err);
+    return null;
+  });
+  if (study) return { type: "text", content: study.reply, open: study.open };
+
   // Step 1, route: a clear action request names its tool (see intent-router).
   const routedTool = routeIntent(userText);
   // Step 2, fill: alarms, timers, reminders and texts are read from the words

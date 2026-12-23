@@ -37,6 +37,8 @@ jest.mock("../../models/model-registry", () => ({
   ensureLegacyMigration: jest.fn(),
   getActiveModel: jest.fn(),
   setModelState: jest.fn(),
+  listInstalled: jest.fn(async () => []),
+  setActiveModel: jest.fn(),
 }));
 
 import * as FileSystem from "expo-file-system/legacy";
@@ -152,4 +154,19 @@ test("each launch opens a fresh chat; earlier chats are not loaded into it", asy
   expect(useChatStore.getState().messages).toEqual([]);
   expect(useChatStore.getState().conversationId).not.toBe("old");
   expect(database.getMessages).not.toHaveBeenCalled();
+});
+
+test("a chat model that is installed but not chosen is chosen and loaded when needed", async () => {
+  (modelRegistry.getActiveModel as jest.Mock).mockResolvedValue(null);
+  (modelRegistry.listInstalled as jest.Mock).mockResolvedValueOnce([{ ...selectedModel, id: "search", role: "embedding" }, selectedModel]);
+  (llm.loadModel as jest.Mock).mockImplementation(async () => { (llm.isLoaded as jest.Mock).mockReturnValue(true); });
+
+  expect(await useChatStore.getState().ensureModel()).toBe(true);
+  expect(modelRegistry.setActiveModel).toHaveBeenCalledWith("model-1");
+});
+
+test("asking for the model retries one whose earlier load never finished", async () => {
+  prefs.pendingModelLoad = selectedModel.filePath;
+  (llm.loadModel as jest.Mock).mockImplementation(async () => { (llm.isLoaded as jest.Mock).mockReturnValue(true); });
+  expect(await useChatStore.getState().ensureModel()).toBe(true);
 });

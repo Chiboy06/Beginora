@@ -32,6 +32,7 @@ import { startTelegramBot, stopTelegramBot } from "../lib/telegram/telegram-runn
 import { setCheckInsScheduled } from "../lib/focus/background-check-ins";
 import { smsUrl } from "../lib/native/communication";
 import { Button, kit } from "../components/Kit";
+import { SwipeBack } from "../components/SwipeBack";
 import { tr, tx } from "../lib/ui/tr";
 import { colors, fonts, isDark, spacing, typography } from "../lib/theme";
 
@@ -246,8 +247,10 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style={isDark ? "light" : "dark"} />
+      <SwipeBack>
       <Stack
         screenOptions={{
+          animation: "slide_from_right",
           headerStyle: { backgroundColor: colors.gradientTop },
           headerTintColor: colors.textPrimary,
           headerTitleStyle: { fontFamily: fonts.body, fontWeight: "600", fontSize: 17 },
@@ -335,6 +338,7 @@ export default function RootLayout() {
           <Stack.Screen name="mcp" options={{ title: tr("MCP Server", "Server MCP") }} />
         </Stack.Protected>
       </Stack>
+      </SwipeBack>
     </SafeAreaProvider>
   );
 }

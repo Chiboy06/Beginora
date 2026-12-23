@@ -4,7 +4,8 @@
 
 import { useEffect, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from "react-native-reanimated";
+import { useIsFocused } from "expo-router";
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
 import { colors, fonts, isDark } from "../lib/theme";
 import { pondLayout } from "../lib/planner/pond";
@@ -33,9 +34,13 @@ function Stone({ x, y, r, tone }: { x: number; y: number; r: number; tone: Tone 
 // An ellipse that spreads and fades, over and over.
 export function Ripple({ width, height, delay = 0 }: { width: number; height: number; delay?: number }) {
   const t = useSharedValue(0);
+  const seen = useIsFocused();
   useEffect(() => {
+    // A screen behind another one stays alive; its motion must not.
+    if (!seen) return cancelAnimation(t);
+    t.value = 0;
     t.value = withDelay(delay, withRepeat(withTiming(1, { duration: 2800, easing: Easing.out(Easing.ease) }), -1));
-  }, [t, delay]);
+  }, [t, delay, seen]);
   const style = useAnimatedStyle(() => ({ opacity: 0.9 * (1 - t.value), transform: [{ scale: 0.86 + 0.32 * t.value }] }));
   return (
     <Animated.View pointerEvents="none" style={[{ width, height }, style]}>
@@ -49,9 +54,10 @@ export function Ripple({ width, height, delay = 0 }: { width: number; height: nu
 // Slow breathing, for the focus ring and the microphone.
 export function Breathe({ children, on = true }: { children: ReactNode; on?: boolean }) {
   const s = useSharedValue(1);
+  const seen = useIsFocused();
   useEffect(() => {
-    s.value = on ? withRepeat(withTiming(1.05, { duration: 2250, easing: Easing.inOut(Easing.ease) }), -1, true) : withTiming(1);
-  }, [s, on]);
+    s.value = on && seen ? withRepeat(withTiming(1.05, { duration: 2250, easing: Easing.inOut(Easing.ease) }), -1, true) : withTiming(1);
+  }, [s, on, seen]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
   return <Animated.View style={style}>{children}</Animated.View>;
 }

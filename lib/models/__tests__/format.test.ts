@@ -7,6 +7,10 @@ import {
   ramFit,
   percent,
   fitLabel,
+  bestFile,
+  maxParamsFor,
+  minRamFor,
+  q4Bytes,
 } from "../format";
 
 describe("formatBytes", () => {
@@ -143,5 +147,18 @@ describe("tiny models", () => {
     expect(isTinyModel("Qwen3 0.6B (fastest)")).toBe(true);
     expect(isTinyModel("Qwen3 1.7B")).toBe(false);
     expect(isTinyModel("unknown model")).toBe(false);
+  });
+});
+
+describe("models that fit a phone", () => {
+  const files = ["m-BF16.gguf", "m-Q4_K_M.gguf", "m-Q3_K_M.gguf", "mmproj-Q4_K_M.gguf", "m-Q4_K_M-00001-of-00002.gguf"].map((path, i) => ({ path, sizeBytes: [8e9, 2.5e9, 2e9, 6e8, 1e9][i] }));
+  it("takes the usual quality, a smaller one on less memory, or none", () => {
+    expect(bestFile(files, 7600)?.path).toBe("m-Q4_K_M.gguf");
+    expect(bestFile(files, 4200)?.path).toBe("m-Q3_K_M.gguf");
+    expect(bestFile(files, 2500)).toBeNull();
+    expect(bestFile(files, null)?.path).toBe("m-Q4_K_M.gguf");
+  });
+  it("everything it lists fits", () => {
+    for (const ram of [3700, 5600, 7600, 11500]) expect(ramFit(minRamFor(q4Bytes(maxParamsFor(ram) * 0.999)), ram)).toBe("tight");
   });
 });

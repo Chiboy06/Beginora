@@ -5,7 +5,7 @@ Fill in one row per check on a real phone. "Fail" rows become fixes before the n
 **Phone:**
 **RAM:**
 **Android version:**
-**APK:** 0.2.21 (build 23)
+**APK:** 0.2.22 (build 24)
 
 **Models**
 - **Chat:**
@@ -32,12 +32,35 @@ Fill in one row per check on a real phone. "Fail" rows become fixes before the n
 | Speed test | Settings → Advanced → Speed test | Picks a number, chat still works | |
 | Smoothness | Scroll Today, Plan, Study | No stutter | |
 
+## Finding a model (0.2.22)
+
+| Check | How | Expected | Result |
+|-------|-----|----------|--------|
+| Best size | Settings → Assistant | One size says "Best for this phone" | |
+| Suggest | More models → Suggest for this phone | Up to 5 models, with size, licence and fit | |
+| Search | Type "llama" → Search | Only models this phone can hold | |
+| Download | Choose → Download the best file | Progress, then it is under Installed and can be used | |
+| Offline | Airplane mode → Suggest | "Could not reach Hugging Face" | |
+
+## Study requests in Talk (0.2.22)
+
+| Check | How | Expected | Result |
+|-------|-----|----------|--------|
+| Cards | Talk → "make 5 cards from my electromagnetics file" | Flashcards opens and starts making 5 | |
+| Quiz | "quiz me on waveguides" | Quiz opens and writes questions | |
+| Which course | With two courses, say "make 5 cards", then a course code | It asks which, then starts | |
+| Page | Open a file, scroll to a page, Talk → "explain this page" | Course chat explains that page | |
+| What now | "what should I study now" | Names a course and opens cards or a quiz | |
+| Assignment | "help me with this assignment" → photo → Show me the first step | One step, not the whole answer | |
+| By voice | Tap the orb and say any of these | The reply is spoken, the screen opens, the microphone stops | |
+| Still a chat | "explain inflation" | A normal answer in Talk | |
+
 ## Models (0.2.20 fixes)
 
 | Check | How | Expected | Result | Notes |
 |-------|-----|----------|--------|-------|
 | MiniLM role | Models screen, look at all-MiniLM-L6-v2 | "Used for: searching your documents", no "Use this model" | | |
-| Role switch | Tap "Use for chat", then "Use for documents" | The label and buttons change | | |
+| Role switch | On a search model tap "Use for chat" | It becomes the chat model and is in use at once | | |
 | Re-index | Documents screen, after switching embedding model | "Re-index N documents" button, then it disappears | | |
 | Document answer | Chat: ask about an imported PDF | Answer quotes the document | | |
 
